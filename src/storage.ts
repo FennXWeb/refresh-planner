@@ -202,9 +202,12 @@ function restorePlan(p: Plan, format: number, raw: Record<string, string>, image
     if (format < 3) delete z.tour
     if (z.tour !== undefined) {
       const local = new Set(z.aisles.map((a) => a.id))
-      const { current, visited } = z.tour
+      const { current, visited, spot, updatedAt } = z.tour
       check(
         local.has(current) &&
+          (spot === undefined || slots(aisles.get(current)!).includes(spot)) &&
+          (updatedAt === undefined ||
+            (Number.isSafeInteger(updatedAt) && updatedAt >= 0 && updatedAt <= 8640000000000000)) &&
           Array.isArray(visited) &&
           new Set(visited).size === visited.length &&
           visited.every((id) => local.has(id)),

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -15,6 +16,9 @@ import {
 } from 'lucide-react'
 import {
   advanceTour,
+  bookmark,
+  dateLabel,
+  keyDate,
   newTask,
   noteCount,
   noteLimit,
@@ -22,7 +26,9 @@ import {
   plural,
   series,
   setNote,
+  shift,
   tourNotes,
+  tourProgress,
   zoneNoteCount,
   type Aisle,
   type Zone,
@@ -31,6 +37,50 @@ import { Empty, Modal, SearchBox, usePlan, ZoneBadge } from './ui'
 
 const complete = (z: Zone) => !!z.aisles.length && z.tour?.visited.length === z.aisles.length
 const title = (z: Zone) => 'Zone ' + z.code + (z.name ? ' · ' + z.name : '')
+
+function savedWhen(zone: Zone, today: string) {
+  if (!zone.tour?.updatedAt) return 'Saved locally'
+  const day = keyDate(new Date(zone.tour.updatedAt))
+  if (day === today) return 'Saved today'
+  if (day === shift(-1, today)) return 'Saved yesterday'
+  return 'Saved ' + dateLabel(day, day.slice(0, 4) !== today.slice(0, 4))
+}
+
+function tourStop(zone: Zone) {
+  const aisle = zone.aisles.find(a => a.id === zone.tour?.current)
+  if (!aisle) return ''
+  return zone.code + aisle.n + (zone.tour?.spot ? '-' + zone.tour.spot : '')
+}
+
+function TourRing({ percent }: { percent: number }) {
+  return (
+    <span className="tourRing">
+      <svg viewBox="0 0 56 56" aria-hidden="true">
+        <circle cx="28" cy="28" r="25" />
+        <circle cx="28" cy="28" r="25" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - percent} />
+      </svg>
+      <strong>{percent}%</strong>
+    </span>
+  )
+}
+
+export function ResumeTour() {
+  const { plan, navigate, today } = usePlan()
+  const { latest } = tourProgress(plan.zones)
+  if (!latest) return null
+  const { percent, visited, total } = tourProgress([latest])
+  return (
+    <button className="card tourReturn" onClick={() => navigate('Tour', latest.id)}>
+      <TourRing percent={percent} />
+      <span className="tourName">
+        <strong>Zone {latest.code} tour{latest.name && ' · ' + latest.name}</strong>
+        <small>{visited} of {total} aisles walked · {savedWhen(latest, today)}</small>
+      </span>
+      <span className="goTour">Resume {tourStop(latest)} <ArrowRight /></span>
+    </button>
+  )
+}
+
 function TaskFromNote({ aisle, spot, location }: { aisle: Aisle; spot: number; location: string }) {
   const { edit } = usePlan()
   const text = aisle.notes?.[spot] ?? ''
@@ -53,12 +103,17 @@ function NoteField({
   spot,
   code,
   change,
+  mark,
+  marked,
 }: {
   aisle: Aisle
   spot: number
   code: string
   change: (v: string) => void
+  mark: () => void
+  marked: boolean
 }) {
+  const { busy } = usePlan()
   const ref = useRef<HTMLTextAreaElement>(null)
   const location = code + '-' + spot,
     value = aisle.notes?.[spot] ?? ''
@@ -70,19 +125,26 @@ function NoteField({
     }
     size()
     if (!value) return
-    let width = el.clientWidth
+    let width = el.clientWidth, frame = 0
     const resize = new ResizeObserver(() => {
       if (el.clientWidth !== width) {
         width = el.clientWidth
-        size()
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(size)
       }
     })
     resize.observe(el)
-    return () => resize.disconnect()
+    return () => {
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [value])
   return (
-    <div className={'noteRow' + (value.trim() ? ' written' : '')}>
-      <label htmlFor={'spot-' + spot}>{location}</label>
+    <div className={'noteRow' + (value.trim() ? ' written' : '') + (marked ? ' marked' : '')}>
+      <label htmlFor={'spot-' + spot}>
+        {location}
+        {marked && <Bookmark aria-label="Saved place" />}
+      </label>
       <textarea
         ref={ref}
         rows={1}
@@ -90,7 +152,9 @@ function NoteField({
         aria-label={'Note for ' + location}
         autoComplete="off"
         maxLength={noteLimit}
+        readOnly={busy}
         value={value}
+        onFocus={mark}
         placeholder="Add a note…"
         onChange={(e) => change(e.target.value)}
       />
@@ -100,18 +164,22 @@ function NoteField({
 }
 
 function ZonePicker({ open, review }: { open: (z: Zone) => void; review: (z?: Zone) => void }) {
-  const { plan, navigate, zone } = usePlan()
+  const { plan, navigate, zone, today } = usePlan()
   const [query, search] = useState('')
+  const overall = tourProgress(plan.zones)
   const list = plan.zones.filter((z) =>
     (title(z) + ' ' + z.kind).toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  ).sort((a, b) => {
+    const recent = (z: Zone) => z.tour && !complete(z) ? z.tour.updatedAt ?? 1 : 0
+    return recent(b) - recent(a)
+  })
   const total = plan.zones.reduce((n, z) => n + zoneNoteCount(z), 0)
   return (
     <>
       <div className="pageHead">
         <div>
           <h1>Zone tour</h1>
-          <p>Choose a zone to walk one aisle at a time and record notes.</p>
+          <p>Walk one aisle at a time. Save your place and come back any day.</p>
         </div>
         <button className="btn" onClick={() => review()}>
           <NotebookPen />
@@ -121,9 +189,12 @@ function ZonePicker({ open, review }: { open: (z: Zone) => void; review: (z?: Zo
       {plan.zones.length ? (
         <section className="card">
           <div className="toolbar">
-            <div className="inline">
-              <Route />
-              <h2>Choose a zone</h2>
+            <div className="inline tourTotal">
+              <TourRing percent={overall.percent} />
+              <div>
+                <h2>All zones</h2>
+                <small>{overall.visited} of {overall.total} aisles walked</small>
+              </div>
             </div>
             <div className="tourSearch">
               <SearchBox value={query} set={search} placeholder="Find a zone" />
@@ -133,7 +204,8 @@ function ZonePicker({ open, review }: { open: (z: Zone) => void; review: (z?: Zo
             const count = z.aisles.length,
               visited = z.tour?.visited.length ?? 0,
               notes = zoneNoteCount(z)
-            const current = z.aisles.find((a) => a.id === z.tour?.current)
+            const current = tourStop(z)
+            const percent = percentage(visited, count)
             return (
               <button
                 key={z.id}
@@ -147,13 +219,14 @@ function ZonePicker({ open, review }: { open: (z: Zone) => void; review: (z?: Zo
                     {z.kind === 'Basic' ? '' : z.kind + ' · '}
                     {plural(count, 'aisle')} · {plural(notes, 'note')}
                   </small>
+                  {current && !complete(z) && <small className="lastWalk">{savedWhen(z, today)}</small>}
                 </span>
                 <span className="walkMeter">
-                  <small>
-                    {visited} of {count} walked
+                  <small className="between">
+                    {visited} of {count} walked <strong>{percent}%</strong>
                   </small>
                   <span className="bar">
-                    <span style={{ width: percentage(visited, count) + '%' }} />
+                    <span style={{ width: percent + '%' }} />
                   </span>
                 </span>
                 <span className="goTour">
@@ -162,7 +235,7 @@ function ZonePicker({ open, review }: { open: (z: Zone) => void; review: (z?: Zo
                     : complete(z)
                       ? 'View summary'
                       : current
-                        ? 'Resume ' + z.code + current.n
+                        ? 'Resume ' + current
                         : 'Start tour'}{' '}
                   <ChevronRight />
                 </span>
@@ -217,6 +290,8 @@ function Review({
             {zone
               ? title(zone) +
                 ' · ' +
+                tourProgress([zone]).percent +
+                '% complete · ' +
                 (zone.tour?.visited.length ?? 0) +
                 ' of ' +
                 zone.aisles.length +
@@ -270,7 +345,7 @@ function Review({
 }
 
 export function Tour({ initial }: { initial: string }) {
-  const { plan, saveZone, noteState, busy } = usePlan()
+  const { plan, saveZone, save, noteState, busy } = usePlan()
   const [zoneId, select] = useState(initial)
   const zone = plan.zones.find((z) => z.id === zoneId)
   const [mode, setMode] = useState<'zones' | 'walk' | 'review'>(
@@ -281,6 +356,12 @@ export function Tour({ initial }: { initial: string }) {
   const route = useRef<HTMLDivElement>(null)
   const index = Math.max(0, zone?.aisles.findIndex((a) => a.id === zone.tour?.current) ?? 0)
   const aisle = zone?.aisles[index]
+  // A tour opened from Locations bypasses the zone picker.
+  useEffect(() => {
+    if (!busy && mode === 'walk' && zone && aisle && !zone.tour) {
+      saveZone({ ...zone, tour: bookmark(zone, aisle) })
+    }
+  }, [busy, mode, zone, aisle, saveZone])
   useLayoutEffect(() => {
     window.scrollTo(0, 0)
     const list = route.current
@@ -293,10 +374,13 @@ export function Tour({ initial }: { initial: string }) {
     ) {
       list.scrollTop = active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2
     }
-    if (mode === 'walk' && target.current) {
-      const field = document.getElementById('spot-' + target.current)
-      field?.focus({ preventScroll: true })
-      field?.scrollIntoView({ block: 'center' })
+    const spot = target.current ?? zone?.tour?.spot
+    if (mode === 'walk' && spot) {
+      const field = document.getElementById('spot-' + spot)
+      if (target.current) field?.focus({ preventScroll: true })
+      // Restore a bookmark without opening the phone keyboard.
+      if (field && (target.current || field.getBoundingClientRect().bottom > window.innerHeight - 160))
+        field.scrollIntoView({ block: 'center' })
       target.current = undefined
     }
   }, [mode, aisle?.id])
@@ -311,8 +395,8 @@ export function Tour({ initial }: { initial: string }) {
   function open(z: Zone, a?: Aisle, spot?: number) {
     if (busy) return
     target.current = spot
-    if (!z.tour || a)
-      saveZone({ ...z, tour: { current: (a ?? z.aisles[0]).id, visited: z.tour?.visited ?? [] } })
+    const here = a ?? z.aisles.find(item => item.id === z.tour?.current) ?? z.aisles[0]
+    saveZone({ ...z, tour: bookmark(z, here, a ? spot : z.tour?.spot) })
     select(z.id)
     setMode('walk')
   }
@@ -349,27 +433,43 @@ export function Tour({ initial }: { initial: string }) {
   if (mode === 'zones' || !zone || !aisle) return <ZonePicker open={open} review={review} />
   const code = zone.code + aisle.n
   const seen = new Set(zone.tour?.visited)
+  const { percent } = tourProgress([zone])
   const next = advanceTour(zone, index)
   const finish = next.visited.length === zone.aisles.length
   const nextAisle = zone.aisles.find((a) => a.id === next.current)!
   function advance() {
-    if (!zone) return
-    saveZone({ ...zone, tour: next })
+    if (!zone || busy) return
+    saveZone({ ...zone, tour: { ...next, updatedAt: Date.now() } })
     if (finish) review(zone)
   }
+  async function pause() {
+    if (!zone || !aisle || busy) return
+    const paused = { ...zone, tour: bookmark(zone, aisle, zone.tour?.spot) }
+    const zones = plan.zones.map(z => z.id === paused.id ? paused : z)
+    const message = complete(paused)
+      ? 'Tour saved · 100% complete'
+      : 'Tour saved · Resume at ' + tourStop(paused)
+    // The normal save waits for outstanding note writes and confirms the
+    // IndexedDB transaction. A failed save leaves the walk open for retry.
+    if (await save({ ...plan, zones }, message)) exit()
+  }
+  function mark(spot: number) {
+    if (zone && aisle && !busy && zone.tour?.spot !== spot)
+      saveZone({ ...zone, tour: bookmark(zone, aisle, spot) })
+  }
   function change(spot: number, value: string) {
-    if (!zone || !aisle) return
+    if (!zone || !aisle || busy) return
     const aisles = zone.aisles.map((a) => (a.id === aisle.id ? setNote(a, spot, value) : a))
-    saveZone({ ...zone, aisles, tour: zone.tour ?? { current: aisle.id, visited: [] } })
+    saveZone({ ...zone, aisles, tour: bookmark(zone, aisle, spot) })
   }
   return (
     <div className="walk">
       <div className="between walkLinks">
-        <button className="link" onClick={exit}>
+        <button className="link" onClick={pause} disabled={busy}>
           <ArrowLeft />
           All zones
         </button>
-        <button className="link" onClick={() => review(zone)}>
+        <button className="link" disabled={busy} onClick={() => review(zone)}>
           <NotebookPen />
           Review notes ({zoneNoteCount(zone)})
         </button>
@@ -381,14 +481,14 @@ export function Tour({ initial }: { initial: string }) {
               <Route />
               <h3>{title(zone)}</h3>
             </div>
-            <div className="between">
+            <div className="between walkProgress" aria-live="polite">
               <small>
                 {seen.size} of {zone.aisles.length} aisles walked
               </small>
-              <strong>{percentage(seen.size, zone.aisles.length)}%</strong>
+              <strong>{percent}%</strong>
             </div>
-            <span className="bar">
-              <span style={{ width: percentage(seen.size, zone.aisles.length) + '%' }} />
+            <span className="bar" role="progressbar" aria-label="Zone tour completion" aria-valuenow={percent}>
+              <span style={{ width: percent + '%' }} />
             </span>
           </div>
           <div className="routeList" ref={route}>
@@ -467,6 +567,8 @@ export function Tour({ initial }: { initial: string }) {
                         spot={n}
                         aisle={aisle}
                         change={(v) => change(n, v)}
+                        mark={() => mark(n)}
+                        marked={zone.tour?.spot === n}
                       />
                     ))}
                   </div>
@@ -480,11 +582,16 @@ export function Tour({ initial }: { initial: string }) {
           <div className="walkActions">
             <button
               className="btn"
+              aria-label="Previous"
               disabled={!index || busy}
               onClick={() => open(zone, zone.aisles[index - 1])}
             >
               <ChevronLeft />
-              Previous
+              <span>Previous</span>
+            </button>
+            <button className="btn pauseTour" disabled={busy} onClick={pause}>
+              <Bookmark />
+              {busy ? 'Saving…' : 'Save & exit'}
             </button>
             <button className="btn primary" disabled={busy} onClick={advance}>
               {finish ? (
@@ -494,7 +601,7 @@ export function Tour({ initial }: { initial: string }) {
                 </>
               ) : (
                 <>
-                  Next aisle · {zone.code + nextAisle.n}
+                  <span>Next aisle · {zone.code + nextAisle.n}</span>
                   <ArrowRight />
                 </>
               )}

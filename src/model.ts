@@ -18,7 +18,7 @@ export type Aisle = {
   features: number[]
   notes?: Record<number, string>
 }
-export type Walk = { current: string; visited: string[] }
+export type Walk = { current: string; visited: string[]; updatedAt?: number; spot?: number }
 export type Zone = {
   id: string
   code: string
@@ -114,6 +114,24 @@ export function setNote(aisle: Aisle, spot: number, value: string): Aisle {
   return { ...aisle, notes }
 }
 
+export function tourProgress(zones: Zone[]) {
+  let total = 0, visited = 0
+  let latest: Zone | undefined
+  for (const zone of zones) {
+    total += zone.aisles.length
+    if (!zone.tour) continue
+    visited += zone.tour.visited.length
+    if (zone.tour.visited.length === zone.aisles.length) continue
+    if (!latest || (zone.tour.updatedAt ?? 0) > (latest.tour?.updatedAt ?? 0)) latest = zone
+  }
+  return { total, visited, percent: percentage(visited, total), latest }
+}
+
+// A bookmark moves the cursor without counting the current aisle as walked.
+export function bookmark(zone: Zone, aisle: Aisle, spot?: number): Walk {
+  return { current: aisle.id, visited: zone.tour?.visited ?? [], spot, updatedAt: Date.now() }
+}
+
 // Match by stable ID so renaming or renumbering an aisle keeps the walk intact.
 export function keepTour(zone: Zone, aisles: Aisle[]): Walk | undefined {
   if (!zone.tour || !aisles.length) return undefined
@@ -122,7 +140,10 @@ export function keepTour(zone: Zone, aisles: Aisle[]): Walk | undefined {
   const next = aisles.find((a) => !visited.includes(a.id)) ?? aisles[0]
   const wasComplete = zone.tour.visited.length === zone.aisles.length
   const current = wasComplete || !ids.has(zone.tour.current) ? next.id : zone.tour.current
-  return { current, visited }
+  const walk: Walk = { ...zone.tour, current, visited }
+  if (walk.spot !== undefined && (current !== zone.tour.current ||
+      !slots(aisles.find(a => a.id === current)!).includes(walk.spot))) delete walk.spot
+  return walk
 }
 
 export function advanceTour(zone: Zone, index: number): Walk {

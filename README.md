@@ -17,7 +17,13 @@ An independent, browser-based tool for planning Walmart refresh work. It is not 
 
 Open **Tour** and choose a zone, or open a zone in **Locations** and choose **Tour this zone**. Type next to any section or feature. Notes save automatically in this browser. The clipboard button opens a task with the location and note filled in for review.
 
-**Next aisle** marks the current aisle as walked and takes you to the next unvisited one. **Previous** and **Jump to aisle** let you revisit a location without marking anything complete. Each zone remembers its place. **Finish tour** shows a summary. Walking a zone again resets the visited count and keeps the notes. Tour progress is separate from task completion.
+**Next aisle** marks the current aisle as walked and takes you to the next unvisited one. **Previous** and **Jump to aisle** let you revisit a location without marking anything complete. Each zone shows its own percentage of aisles walked. **All zones** counts walked aisles across the whole plan. These percentages are separate from task completion.
+
+To stop for the day, tap the section or feature where you want to continue, then choose **Save & exit**. Wait for the save confirmation before closing the app. This saves your place without marking the current aisle complete. If you have finished that aisle, choose **Next aisle** before saving.
+
+On the same device and browser, open the plan and tap **Resume** on the overview to return to your most recent unfinished tour. The bookmarked field is highlighted. You can also go to **Tour** to pick a different zone. Each zone remembers its own progress, even across days. JSON plan backups include these bookmarks.
+
+**Finish tour** shows a summary. Walking a zone again resets the visited count and keeps the notes.
 
 Use **All notes** to search the plan or **Review notes** to see one zone. Open a note to edit it, or clear its text to remove it. If you renumber an aisle, the notes move with it.
 

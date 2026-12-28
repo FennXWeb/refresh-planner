@@ -142,6 +142,59 @@
   font-size: 14px;
 }
 /* Zone picker */
+.tourReturn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  margin-top: var(--gap);
+  padding: 16px var(--pad);
+  gap: 16px;
+  text-align: left;
+  background: linear-gradient(100deg, #f0f6ff, white 58%);
+  border-color: #cfdef6;
+}
+.tourReturn:hover {
+  border-color: #83afed;
+}
+.tourReturn .goTour {
+  color: white;
+  background: var(--blue);
+  padding: 11px 17px;
+  border-radius: 11px;
+}
+.tourTotal {
+  gap: 13px;
+}
+.tourRing {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 55px;
+  height: 55px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #084bac;
+}
+.tourRing svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #dae7f8;
+  stroke-width: 5px;
+  transform: rotate(-90deg);
+}
+.tourRing circle + circle {
+  stroke: var(--blue);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s ease;
+}
+.tourName .lastWalk {
+  color: #097054;
+  font-weight: 550;
+}
 .tourSearch {
   margin-left: auto;
   width: min(100%, 310px);
@@ -167,6 +220,14 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+.walkMeter strong,
+.walkProgress strong {
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.walk .bar span {
+  transition: width 0.3s ease;
 }
 .goTour {
   display: flex;
@@ -275,14 +336,29 @@
   margin-top: 4px;
 }
 .walkBanner label {
+  position: relative;
   width: 152px;
   font-size: 12px;
   color: #eef7ff;
 }
+.walkBanner label::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  bottom: 20px;
+  right: 15px;
+  width: 6px;
+  height: 6px;
+  border: solid #104790;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
 .walkBanner select {
-  border: 1px solid #ffffff75;
-  background: #ffffff19;
-  color: white;
+  appearance: none;
+  border: 1px solid white;
+  background: white;
+  padding: 0 32px 0 12px;
+  color: #104790;
   font-weight: 650;
 }
 .walkBanner option {
@@ -332,6 +408,18 @@
 .noteRow.written label {
   color: var(--blue);
 }
+.noteRow.marked {
+  box-shadow: inset 3px 0 0 #ffbf1c;
+  background: #f5f9ff;
+}
+.noteRow.marked label svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  color: var(--blue);
+  fill: var(--blue);
+}
 .noteRow textarea {
   resize: none;
   height: 44px;
@@ -379,6 +467,24 @@
   box-shadow: 0 5px 26px #03295719;
   z-index: 1;
   margin-top: 10px;
+}
+.walkActions .pauseTour {
+  background: var(--pale);
+  border-color: transparent;
+  color: #054ebc;
+}
+@media (max-width: 940px) {
+  .walkActions .btn:first-child {
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+  .walkActions .btn:first-child span {
+    display: none;
+  }
+  .walkActions .btn:last-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .noteReview {
   display: flex;
@@ -460,6 +566,26 @@
   .tourSearch {
     width: 100%;
   }
+  .tourTotal {
+    margin-bottom: 5px;
+  }
+  .tourRing {
+    width: 48px;
+    height: 48px;
+    font-size: 12px;
+  }
+  .tourReturn {
+    padding: 13px;
+    gap: 9px 12px;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .tourReturn .goTour {
+    grid-row: 2;
+    grid-column: 1/-1;
+    justify-content: center;
+    gap: 7px;
+    font-size: 14px;
+  }
   .tourZone {
     padding: 16px var(--pad);
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -505,8 +631,11 @@
     gap: 10px;
     padding: 13px 15px;
   }
+  .routeHead .walkProgress {
+    gap: 7px;
+  }
   .routeHead strong {
-    display: none;
+    font-size: 14px;
   }
   .routeHead .bar {
     grid-column: 1/-1;
@@ -526,11 +655,10 @@
     font-size: 31px;
   }
   .walkBanner label {
-    width: 117px;
+    width: 132px;
   }
   .walkBanner select {
-    height: 37px;
-    padding: 5px 9px;
+    height: 44px;
   }
   .walkLinks {
     margin-bottom: 10px;
@@ -601,7 +729,7 @@
     padding: 9px;
     gap: 3px;
   }
-  .walkActions .btn:first-child svg {
+  .walkActions .pauseTour svg {
     display: none;
   }
   .tileIcon {
@@ -617,10 +745,10 @@
   .tourZone .zoneBadge {
     display: none;
   }
-  .tourName {
+  .tourZone .tourName {
     grid-column: 1/3;
   }
-  .goTour {
+  .tourZone .goTour {
     max-width: 118px;
   }
 }

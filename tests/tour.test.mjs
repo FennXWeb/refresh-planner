@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { advanceTour, keepTour, progress, samplePlan, setNote, tourNotes, uid } from '../src/model.ts'
+import {
+  advanceTour, bookmark, keepTour, progress, samplePlan, setNote, tourNotes, tourProgress, uid,
+} from '../src/model.ts'
 import { mergeNotes, notesCsv, parseNotesCsv } from '../src/notes-csv.ts'
 import { importPlans } from '../src/storage.ts'
 
@@ -16,6 +18,52 @@ function fixture() {
   return p
 }
 const read = (data) => importPlans(new File([JSON.stringify(data)], 'transfer.json'))
+
+test('pausing preserves the exact stop without credit for an unfinished aisle', async () => {
+  const p = fixture(), z = p.zones[0]
+  const [one, three, four] = z.aisles
+  z.tour = bookmark(z, one, 2)
+  assert.equal(tourProgress([z]).percent, 0)
+  assert.equal(tourProgress([z]).latest, z)
+  z.tour = advanceTour(z, 0)
+  z.tour = bookmark(z, three, 200)
+  z.aisles[1] = setNote(three, 200, 'Finish tomorrow')
+  const data = await read({ format: 3, current: p.id, plans: [p], images: {} })
+  const restored = data.plans[0].zones[0]
+  assert.deepEqual(restored.tour, z.tour)
+  assert.equal(restored.aisles[1].notes[200], 'Finish tomorrow')
+  assert.equal(tourProgress([restored]).percent, 33)
+  restored.tour = advanceTour(restored, 1)
+  assert.equal(restored.tour.current, four.id)
+  assert.equal(restored.tour.spot, undefined)
+  assert.equal(tourProgress([restored]).percent, 67)
+  restored.tour = advanceTour(restored, 2)
+  assert.deepEqual(tourProgress([restored]), { total: 3, visited: 3, percent: 100, latest: undefined })
+})
+
+test('the latest unfinished zone is independent of the overall aisle percentage', () => {
+  const a = fixture().zones[0], b = fixture().zones[0]
+  b.aisles = b.aisles.slice(0, 1)
+  assert.deepEqual(tourProgress([]), { total: 0, visited: 0, percent: 0, latest: undefined })
+  a.tour = advanceTour(a, 0) // existing tour from an older release
+  b.tour = bookmark(b, b.aisles[0])
+  assert.deepEqual(tourProgress([a, b]), { total: 4, visited: 1, percent: 25, latest: b })
+  b.tour = advanceTour(b, 0)
+  assert.deepEqual(tourProgress([a, b]), { total: 4, visited: 2, percent: 50, latest: a })
+})
+
+test('bookmarks follow renumbering and clear only an invalid section or feature', async () => {
+  const p = fixture(), z = p.zones[0], [one, three] = z.aisles
+  z.tour = bookmark(z, one, 500)
+  assert.deepEqual(keepTour(z, [{ ...one, n: 7 }, three]), z.tour)
+  assert.equal(keepTour(z, [{ ...one, features: [200] }, three]).spot, undefined)
+  assert.equal(keepTour(z, [three]).current, three.id)
+  assert.equal(keepTour(z, [three]).spot, undefined)
+  for (const patch of [{ spot: 100 }, { spot: 4 }, { updatedAt: 'bad' }]) {
+    z.tour = { ...bookmark(z, one, 200), ...patch }
+    await assert.rejects(read({ format: 3, current: p.id, plans: [p], images: {} }))
+  }
+})
 
 test('jumping over an aisle still brings the guide back to unvisited locations', () => {
   const p = fixture(),

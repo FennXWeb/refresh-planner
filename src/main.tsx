@@ -38,7 +38,7 @@ import {
 } from './model'
 import { openPlanner, type Images, type Workspace } from './storage'
 import { useStorage } from './use-storage'
-import { Tour } from './tour'
+import { ResumeTour, Tour } from './tour'
 import { DataTools } from './data-tools'
 import { Alert, Confirm, Context, Empty, Modal, ZoneBadge, usePlan, type Page, type Planner } from './ui'
 import { Queue, TaskDetail, TaskEditor, Tasks } from './tasks'
@@ -129,6 +129,7 @@ function Overview({ explain }: { explain: () => void }) {
           </div>
         </div>
       </section>
+      <ResumeTour />
       <section className="metrics" aria-label="Refresh progress">
         {metrics.map(({ title, value, note, Icon }, i) => (
           <button className={'card metric metric' + i} key={title} onClick={explain}>
