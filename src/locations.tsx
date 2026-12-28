@@ -1,6 +1,16 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react'
-import { kinds, newTask, percentage, plural, progress, series, type Aisle } from './model'
+import { ChevronDown, ChevronRight, ListChecks, Pencil, Plus, Route, Trash2 } from 'lucide-react'
+import {
+  keepTour,
+  kinds,
+  newTask,
+  noteCount,
+  percentage,
+  plural,
+  progress,
+  series,
+  type Aisle,
+} from './model'
 import { Alert, Confirm, Empty, SearchBox, ZoneBadge, ZoneEditor, usePlan } from './ui'
 
 export function Locations({ initial }: { initial: string }) {
@@ -17,14 +27,17 @@ export function Locations({ initial }: { initial: string }) {
     match(code + ' ' + name) || nums.some((a) => match(code + a.n))
   const affected = !remove || !zone ? [] : remove === 'zone' ? zone.aisles : [remove]
   const used = plan.tasks.filter((t) => affected.some((a) => t.targets[a.id]))
+  const notes = affected.reduce((sum, a) => sum + noteCount(a), 0)
   async function erase() {
     if (!zone || !remove || used.length) return
     const zones =
       remove === 'zone'
         ? plan.zones.filter((z) => z.id !== zone.id)
-        : plan.zones.map((z) =>
-            z.id !== zone.id ? z : { ...z, aisles: z.aisles.filter((a) => a.id !== remove.id) },
-          )
+        : plan.zones.map((z) => {
+            if (z.id !== zone.id) return z
+            const aisles = z.aisles.filter((a) => a.id !== remove.id)
+            return { ...z, aisles, tour: keepTour(z, aisles) }
+          })
     if (await save({ ...plan, zones }, remove === 'zone' ? 'Zone deleted' : 'Aisle deleted')) {
       ask(undefined)
       if (remove === 'zone') choose('')
@@ -84,6 +97,12 @@ export function Locations({ initial }: { initial: string }) {
             set={search}
             placeholder={zone ? 'Find an aisle' : 'Search zones or aisles'}
           />
+          {zone && zone.aisles.length > 0 && (
+            <button className="btn small" onClick={() => navigate('Tour', zone.id)}>
+              <Route />
+              Tour this zone
+            </button>
+          )}
         </div>
         {!zone
           ? kinds.map((kind) => {
@@ -200,6 +219,9 @@ export function Locations({ initial }: { initial: string }) {
             <>
               This will remove {plural(affected.length, 'aisle')} and all associated sections and
               features.
+              {notes > 0 && (
+                <Alert msg={plural(notes, 'tour note') + ' will also be permanently deleted.'} />
+              )}
             </>
           )}
         </Confirm>

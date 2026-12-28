@@ -11,13 +11,21 @@ export const types = [
   'Inspection',
   'Other',
 ]
-export type Aisle = { id: string; n: number; sections: number; features: number[] }
+export type Aisle = {
+  id: string
+  n: number
+  sections: number
+  features: number[]
+  notes?: Record<number, string>
+}
+export type Walk = { current: string; visited: string[] }
 export type Zone = {
   id: string
   code: string
   name: string
   kind: (typeof kinds)[number]
   aisles: Aisle[]
+  tour?: Walk
 }
 export type Location = Aisle & { zone: string; code: string; label: string; kind: Zone['kind'] }
 export type Targets = Record<string, number[]> // empty array = entire aisle
@@ -95,6 +103,52 @@ export function resizeFeatures(previous: number[], count: number) {
 }
 
 export const slots = (a: Aisle) => [...series(a.sections), ...a.features]
+export const noteCount = (a: Aisle) => Object.values(a.notes ?? {}).filter((s) => s.trim()).length
+export const zoneNoteCount = (z: Zone) => z.aisles.reduce((n, a) => n + noteCount(a), 0)
+export const noteLimit = 12000
+
+export function setNote(aisle: Aisle, spot: number, value: string): Aisle {
+  const notes = { ...aisle.notes }
+  if (value) notes[spot] = value
+  else delete notes[spot]
+  return { ...aisle, notes }
+}
+
+// Match by stable ID so renaming or renumbering an aisle keeps the walk intact.
+export function keepTour(zone: Zone, aisles: Aisle[]): Walk | undefined {
+  if (!zone.tour || !aisles.length) return undefined
+  const ids = new Set(aisles.map((a) => a.id))
+  const visited = zone.tour.visited.filter((id) => ids.has(id))
+  const next = aisles.find((a) => !visited.includes(a.id)) ?? aisles[0]
+  const wasComplete = zone.tour.visited.length === zone.aisles.length
+  const current = wasComplete || !ids.has(zone.tour.current) ? next.id : zone.tour.current
+  return { current, visited }
+}
+
+export function advanceTour(zone: Zone, index: number): Walk {
+  const visited = new Set(zone.tour?.visited)
+  const here = zone.aisles[index]
+  visited.add(here.id)
+  const pending = (a: Aisle) => !visited.has(a.id)
+  const next = zone.aisles.slice(index + 1).find(pending) ?? zone.aisles.find(pending)
+  return { current: next?.id ?? here.id, visited: [...visited] }
+}
+
+export function tourNotes(zones: Zone[]) {
+  return zones.flatMap((zone) =>
+    zone.aisles.flatMap((aisle) =>
+      Object.entries(aisle.notes ?? {})
+        .filter(([, note]) => note.trim())
+        .map(([spot, note]) => ({
+          zone,
+          aisle,
+          spot: Number(spot),
+          note,
+          location: zone.code + aisle.n + '-' + spot,
+        })),
+    ),
+  )
+}
 export const locations = (plan: Plan): Location[] =>
   plan.zones.flatMap((z) =>
     z.aisles.map((a) => ({ ...a, zone: z.id, code: z.code, label: z.code + a.n, kind: z.kind })),

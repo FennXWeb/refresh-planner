@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Check, ChevronDown, ChevronRight, MapPin, Plus, Search, TriangleAlert, X } from 'lucide-react'
 import {
   featureOptions,
+  keepTour,
   kinds,
   locations,
   parseNumbers,
@@ -19,7 +20,7 @@ import {
 } from './model'
 import { readPhoto, type Images } from './storage'
 
-export type Page = 'Overview' | 'Tasks' | 'Locations' | 'Printouts'
+export type Page = 'Overview' | 'Tasks' | 'Locations' | 'Tour' | 'Printouts'
 export type Planner = {
   plan: Plan
   all: ReturnType<typeof locations>
@@ -31,6 +32,9 @@ export type Planner = {
   print: (ids?: string[]) => void
   update: (t: Task, message: string) => Promise<boolean>
   zone: (id: string) => void
+  saveZone: (zone: Zone) => void
+  noteState: 'saved' | 'saving' | 'failed'
+  dataTools: (notes?: boolean, zoneId?: string) => void
   busy: boolean
 }
 export const Context = createContext<Planner>(null!)
@@ -212,6 +216,15 @@ export function ZoneEditor({
       throw Error('Add at least one section or feature.')
     if (
       existing &&
+      Object.keys(existing.notes ?? {}).some(
+        (key) => !slots({ ...existing, ...config }).includes(Number(key)),
+      )
+    )
+      throw Error(
+        'A section or feature you’re removing has a tour note. Move or clear that note in Tour first.',
+      )
+    if (
+      existing &&
       plan.tasks.some((t) =>
         t.targets[existing.id]?.some((n) => !slots({ ...existing, ...config }).includes(n)),
       )
@@ -219,9 +232,16 @@ export function ZoneEditor({
       throw Error('A task uses a section or feature that would be removed. Edit that assignment first.')
     const aisles = [
       ...(zone?.aisles || []).filter((a) => a.id !== existing?.id),
-      ...list.map((n) => ({ id: existing?.id || uid(), n, ...config })),
+      ...list.map((n) => ({ ...existing, id: existing?.id || uid(), n, ...config })),
     ].sort((a, b) => a.n - b.n)
-    const updated: Zone = { id: zone?.id || uid(), code, name: name.trim(), kind, aisles }
+    const updated: Zone = {
+      id: zone?.id || uid(),
+      code,
+      name: name.trim(),
+      kind,
+      aisles,
+      tour: zone && keepTour(zone, aisles),
+    }
     const zones = zone
       ? plan.zones.map((z) => (z.id === zone.id ? updated : z))
       : [...plan.zones, updated]

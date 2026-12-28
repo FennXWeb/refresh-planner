@@ -8,14 +8,14 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheckBig,
-  Download,
+  ArrowLeftRight,
   FolderOpen,
   LayoutGrid,
   ListChecks,
   MapPin,
   Plus,
   Printer,
-  RotateCcw,
+  Route,
   ShieldCheck,
   Store,
   Timer,
@@ -35,16 +35,26 @@ import {
   type Plan,
   type Task,
 } from './model'
-import { exportPlan, importPlan, openPlanner, persist, type Images, type Workspace } from './storage'
+import { openPlanner, type Images, type Workspace } from './storage'
+import { useStorage } from './use-storage'
+import { Tour } from './tour'
+import { DataTools } from './data-tools'
 import { Alert, Confirm, Context, Empty, Modal, ZoneBadge, usePlan, type Page, type Planner } from './ui'
 import { Queue, TaskDetail, TaskEditor, Tasks } from './tasks'
 import { Locations } from './locations'
 import './style.css'
 import './controls.css'
 import './responsive.css'
+import './tour.css'
 
-const links = { Overview: LayoutGrid, Tasks: ListChecks, Locations: MapPin, Printouts: Printer }
-type Dialog = 'plans' | 'privacy' | 'metrics' | 'editor' | 'detail'
+const links = {
+  Overview: LayoutGrid,
+  Tasks: ListChecks,
+  Locations: MapPin,
+  Tour: Route,
+  Printouts: Printer,
+}
+type Dialog = 'transfer' | 'notes' | 'plans' | 'privacy' | 'metrics' | 'editor' | 'detail'
 function Overview({ explain }: { explain: () => void }) {
   const { plan, today, edit, print, navigate, zone } = usePlan()
   const p = progress(plan, today)
@@ -236,37 +246,16 @@ function Plans({
   close: () => void
   privacy: boolean
 }) {
-  const { plan, busy } = usePlan()
+  const { plan, busy, dataTools } = usePlan()
   const [name, setName] = useState(''),
     [rename, setRename] = useState(false),
     [deleting, ask] = useState(false)
-  const [error, setError] = useState(''),
-    [loading, setLoading] = useState(false)
   async function change(plans: Plan[], id: string, msg: string, images?: Images) {
     if (await commit({ current: id, plans }, msg, images)) close()
   }
-  async function backup(file?: File) {
-    setError('')
-    setLoading(true)
-    try {
-      if (!file) await exportPlan(plan)
-      else {
-        const { plan: copy, images } = await importPlan(file)
-        await change([...data.plans, copy], copy.id, 'Backup restored as a separate plan', images)
-      }
-    } catch {
-      setError(
-        file
-          ? 'Cannot restore this file. Choose a valid Refresh backup.'
-          : 'Unable to create a backup. Check available memory and try again.',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
   const others = data.plans.filter((p) => p.id !== plan.id)
   return (
-    <Modal title={privacy ? 'Local storage & backups' : 'Your plans'} close={close}>
+    <Modal title={privacy ? 'Local storage & data' : 'Your plans'} close={close}>
       <div className="stack pad">
         {privacy ? (
           <div className="stack compact explanation">
@@ -275,7 +264,7 @@ function Plans({
               Only in this browser
             </h3>
             <p>
-              Tasks, names, dates, locations and photos stay in this browser profile. The app has no
+              Tasks, names, tour notes, locations and photos stay in this browser profile. The app has no
               account, sync, analytics or upload service. GitHub Pages serves the app files.
             </p>
             <p>
@@ -363,34 +352,12 @@ function Plans({
             </form>
           </>
         )}
-        <div className="stack compact backups">
-          <h3>Local backup · {plan.name}</h3>
-          <small>Keep the downloaded file private. Restoring creates a separate copy.</small>
-          <div className="wrap">
-            <button className="btn small" disabled={loading || busy} onClick={() => backup()}>
-              <Download />
-              Export backup
-            </button>
-            <label className="btn small attach">
-              <RotateCcw />
-              Restore backup
-              <input
-                type="file"
-                disabled={loading || busy}
-                accept=".json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void backup(file)
-                  e.target.value = ''
-                }}
-              />
-            </label>
-          </div>
-          {loading && <small role="status">Processing backup…</small>}
-          <Alert msg={error} />
-        </div>
+        <button className="btn" onClick={() => dataTools()}>
+          <ArrowLeftRight />
+          Import / export data
+        </button>
         {!privacy && (
-          <button className="link danger" disabled={busy || loading} onClick={() => ask(true)}>
+          <button className="link danger" disabled={busy} onClick={() => ask(true)}>
             <Trash2 />
             Delete current plan
           </button>
@@ -405,7 +372,8 @@ function Plans({
             void change(remaining, remaining[0].id, 'Plan deleted')
           }}
         >
-          All tasks, locations and photos in “{plan.name}” will be permanently removed from this browser.
+          All tasks, locations, notes and photos in “{plan.name}” will be permanently removed from this
+          browser.
         </Confirm>
       )}
     </Modal>
@@ -419,11 +387,19 @@ function App({ initial }: { initial: Workspace }) {
     [ids, setIds] = useState<string[]>()
   const [dialog, show] = useState<Dialog>(),
     [current, setTask] = useState<Task>()
+  const [exportZone, setExportZone] = useState('')
   const [busy, setBusy] = useState(false),
     writing = useRef(false)
   const [error, setError] = useState(''),
     [message, notify] = useState(''),
     timer = useRef(0)
+  const showFailure = (e: unknown) =>
+    setError(
+      e instanceof Error && e.message.includes('another tab')
+        ? 'Another tab changed this planner. Export any unsaved notes before reloading.'
+        : 'Your changes were not saved. Check available space and browser storage permissions, then try again.',
+    )
+  const { store, autosave, noteState } = useStorage(initial, showFailure)
   const plan = data.plans.find((p) => p.id === data.current)!
   const task = plan.tasks.find((t) => t.id === current?.id)
   useEffect(() => {
@@ -448,7 +424,8 @@ function App({ initial }: { initial: Workspace }) {
     writing.current = true
     setBusy(true)
     try {
-      const saved = await persist(data, next, images)
+      const saved = await store(next, images)
+      if (!saved) return false
       if (next.current !== data.current) navigate('Overview')
       setData(saved)
       notify(msg)
@@ -456,11 +433,7 @@ function App({ initial }: { initial: Workspace }) {
       timer.current = window.setTimeout(() => notify(''), 2300)
       return true
     } catch (e) {
-      setError(
-        e instanceof Error && e.message.includes('another tab')
-          ? e.message
-          : 'Your changes were not saved. Check available space and browser storage permissions, then try again.',
-      )
+      showFailure(e)
       return false
     } finally {
       setBusy(false)
@@ -487,6 +460,17 @@ function App({ initial }: { initial: Workspace }) {
       show('editor')
     },
     zone: (id) => navigate('Locations', id),
+    noteState,
+    saveZone: (zone) => {
+      const updated = { ...plan, zones: plan.zones.map((z) => (z.id === zone.id ? zone : z)) }
+      const next = { ...data, plans: data.plans.map((p) => (p.id === plan.id ? updated : p)) }
+      setData(next)
+      autosave(next)
+    },
+    dataTools: (notes = false, zoneId = '') => {
+      setExportZone(zoneId)
+      show(notes ? 'notes' : 'transfer')
+    },
     print: (ids) => {
       navigate('Printouts')
       setIds(ids)
@@ -520,10 +504,19 @@ function App({ initial }: { initial: Workspace }) {
             <button
               className="local"
               onClick={() => show('privacy')}
-              aria-label="Local only · Storage and backups"
+              aria-label="Local only · Storage and data"
             >
               <ShieldCheck />
               <span>Local only</span>
+            </button>
+            <button
+              className="dataButton"
+              title="Import / export data"
+              aria-label="Import / export data"
+              onClick={() => show('transfer')}
+            >
+              <ArrowLeftRight />
+              <span>Data</span>
             </button>
             <button className="account" onClick={() => show('plans')}>
               <Store />
@@ -536,6 +529,8 @@ function App({ initial }: { initial: Workspace }) {
       <main className="container" key={page + filter + plan.id}>
         {page === 'Overview' ? (
           <Overview explain={() => show('metrics')} />
+        ) : page === 'Tour' ? (
+          <Tour initial={filter} />
         ) : page === 'Locations' ? (
           <Locations initial={filter} />
         ) : (
@@ -544,11 +539,20 @@ function App({ initial }: { initial: Workspace }) {
       </main>
       <footer className="container">
         <span>Independent Walmart refresh planner</span>
-        <button className="link" onClick={() => show('privacy')}>
-          <ShieldCheck />
-          Storage & backups
+        <button className="link" onClick={() => show('transfer')}>
+          <ArrowLeftRight />
+          Import / export data
         </button>
       </footer>
+      {(dialog === 'transfer' || dialog === 'notes') && (
+        <DataTools
+          data={data}
+          commit={commit}
+          close={close}
+          notes={dialog === 'notes'}
+          initialZone={dialog === 'notes' ? exportZone : ''}
+        />
+      )}
       {dialog === 'metrics' && <Definitions close={close} />}
       {(dialog === 'plans' || dialog === 'privacy') && (
         <Plans privacy={dialog === 'privacy'} commit={commit} data={data} close={close} />

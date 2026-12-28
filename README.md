@@ -13,6 +13,22 @@ An independent, browser-based tool for planning Walmart refresh work. It is not 
 5. Open a task to check off individual aisles, edit the task, see attachments or finish the entire task. **Tasks** supports searching, sorting and combining filters.
 6. Use **Printouts** to select tasks and preview signature boxes for the associate and manager. Photos are optional. Print or save a PDF using the browser's print dialog.
 
+## Walk a zone
+
+Open **Tour** and choose a zone, or open a zone in **Locations** and choose **Tour this zone**. Type next to any section or feature. Notes save automatically in this browser. The clipboard button opens a task with the location and note filled in for review.
+
+**Next aisle** marks the current aisle as walked and takes you to the next unvisited one. **Previous** and **Jump to aisle** let you revisit a location without marking anything complete. Each zone remembers its place. **Finish tour** shows a summary. Walking a zone again resets the visited count and keeps the notes. Tour progress is separate from task completion.
+
+Use **All notes** to search the plan or **Review notes** to see one zone. Open a note to edit it, or clear its text to remove it. If you renumber an aisle, the notes move with it.
+
+## Import and export
+
+Open **Data** (the two arrows on a phone) or **Import / export data** in the plan menu.
+
+- **Current plan** or **All plans** downloads a JSON backup with tasks, locations, photos, notes and walkthrough progress. To restore, select **Import**, choose the file, review the preview and confirm. Each imported plan is a separate copy. Earlier single-plan backups are supported.
+- **Tour notes** downloads a CSV for one zone or the entire active plan. Select **Include empty sections and features** for a fillable sheet. Keep the two column names `Location` and `Note`. Use exact labels such as `L1-2` and `L1-200`, one per row.
+- To import a CSV, open the plan with the matching aisles and select **Import**. Review the changes first. Empty or unchanged notes are skipped. Existing text is protected unless you explicitly choose to replace it. Duplicate or unknown locations must be corrected before import. CSV files contain notes only.
+
 ## How progress works
 
 - Task completion includes all tasks.
@@ -26,7 +42,7 @@ The hosted app downloads static files from GitHub Pages. Like any hosting provid
 
 Work is stored in IndexedDB in the current browser profile and site origin. It is separate from other devices and profiles. It is not an encrypted vault. Other pages on the same origin, people with access to that profile, and privileged browser extensions may have access. Browser data can be lost through private browsing, clearing site data or storage eviction.
 
-Use **Local only** or the plan menu to export a local backup. Backups are unencrypted JSON files that include photos. Choose an approved local destination without cloud sync. Restoring creates a separate plan and leaves existing plans intact. Printed copies, exported files and PDFs remain outside the app's control. Deleting a plan removes its data from the app, including its associated photos.
+Exports are unencrypted. Choose an approved local destination without cloud sync. Printed copies, exported files and PDFs remain outside the app's control. Deleting a plan removes its data from the app, including its associated photos.
 
 ## Development
 

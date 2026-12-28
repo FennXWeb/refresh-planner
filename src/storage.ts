@@ -4,12 +4,13 @@ import {
   readFeatures,
   uid,
   samplePlan,
+  noteLimit,
   slots,
   keyDate,
   type Catalog,
   type Plan,
   type Aisle,
-} from './model'
+} from './model.ts'
 
 export type Images = Record<string, Blob>
 export type Workspace = Catalog & { version: number }
@@ -94,9 +95,18 @@ export async function convertPhoto(file: File): Promise<Blob> {
     ),
   )
 }
-export async function exportPlan(plan: Plan) {
+export function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.download = name
+  link.href = url
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+export async function exportPlans(catalog: Catalog) {
   const images: Record<string, string> = {}
-  for (const key of plan.tasks.flatMap((t) => t.photos)) {
+  for (const key of photoKeys(catalog)) {
     const blob = await readPhoto(key)
     images[key] = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
@@ -105,40 +115,51 @@ export async function exportPlan(plan: Plan) {
       reader.readAsDataURL(blob)
     })
   }
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ format: 2, plan, images })], { type: 'application/json' }),
+  download(
+    new Blob([JSON.stringify({ format: 3, current: catalog.current, plans: catalog.plans, images })], {
+      type: 'application/json',
+    }),
+    (catalog.plans.length > 1 ? 'refresh-all-' : 'refresh-') + keyDate() + '.backup.json',
   )
-  const link = document.createElement('a')
-  link.download = 'refresh-' + keyDate() + '.backup.json'
-  link.href = url
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
-export async function importPlan(file: File) {
-  const {
-    format,
-    plan: p,
-    images: raw,
-  }: { format: number; plan: Plan; images: Record<string, string> } = JSON.parse(await file.text())
+
+export async function importPlans(file: File, existingNames: string[] = []) {
+  const raw = JSON.parse(await file.text())
+  const legacy = raw.format === 1 || raw.format === 2
+  const input: Plan[] = legacy ? [raw.plan] : raw.plans
+  if ((!legacy && raw.format !== 3) || !Array.isArray(input) || !input.length)
+    throw Error('Unsupported backup.')
+  const images: Images = {}
+  const currentIndex = legacy ? 0 : input.findIndex((p) => p.id === raw.current)
+  if (currentIndex < 0) throw Error('Missing active plan.')
+  const usedNames = new Set(existingNames)
+  const plans = input.map((p) => {
+    const restored = restorePlan(p, raw.format, raw.images, images)
+    const base = p.name
+      .trim()
+      .replace(/(?: \(restored(?: \d+)?\))+$/, '')
+      .slice(0, 54)
+    let name = base + ' (restored)'
+    for (let i = 2; usedNames.has(name); i++) name = base + ' (restored ' + i + ')'
+    usedNames.add(name)
+    return { ...restored, name }
+  })
+  return { plans, current: plans[currentIndex].id, images }
+}
+
+function restorePlan(p: Plan, format: number, raw: Record<string, string>, images: Images): Plan {
   const check = (b: unknown) => {
     if (!b) throw Error('Invalid backup.')
   }
   const text = (v: string) => typeof v === 'string'
   const validDay = (v: string) =>
     text(v) && (!v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && keyDate(new Date(v + 'T12:00:00')) === v))
-  const ids = new Set<string>(),
-    images: Images = {}
+  const ids = new Set<string>()
   function unique(id: string) {
     check(text(id) && /^[0-9a-f-]{36}$/.test(id) && !ids.has(id))
     ids.add(id)
   }
-  check(
-    (format === 1 || format === 2) &&
-      text(p.name) &&
-      !!p.name.trim() &&
-      Array.isArray(p.zones) &&
-      Array.isArray(p.tasks),
-  )
+  check(text(p.name) && !!p.name.trim() && Array.isArray(p.zones) && Array.isArray(p.tasks))
   const aisles = new Map<string, Aisle>(),
     codes = new Set<string>()
   for (const z of p.zones) {
@@ -166,8 +187,28 @@ export async function importPlan(file: File) {
       )
       a.features = readFeatures(a.features)
       check(a.sections + a.features.length > 0)
+      if (format < 3) delete a.notes
+      if (a.notes !== undefined) {
+        check(a.notes && typeof a.notes === 'object' && !Array.isArray(a.notes))
+        const allowed = new Set(slots(a).map(String))
+        for (const [spot, value] of Object.entries(a.notes)) {
+          check(allowed.has(spot) && text(value) && value.length <= noteLimit)
+        }
+      }
       numbers.add(a.n)
       aisles.set(a.id, a)
+    }
+    z.aisles.sort((a, b) => a.n - b.n)
+    if (format < 3) delete z.tour
+    if (z.tour !== undefined) {
+      const local = new Set(z.aisles.map((a) => a.id))
+      const { current, visited } = z.tour
+      check(
+        local.has(current) &&
+          Array.isArray(visited) &&
+          new Set(visited).size === visited.length &&
+          visited.every((id) => local.has(id)),
+      )
     }
   }
   for (const t of p.tasks) {
@@ -203,5 +244,5 @@ export async function importPlan(file: File) {
       return key
     })
   }
-  return { plan: { ...p, id: uid(), name: p.name + ' (restored)', sample: false }, images }
+  return { ...p, id: uid(), sample: false }
 }
