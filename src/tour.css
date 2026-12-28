@@ -243,6 +243,16 @@
 .walkLinks {
   margin: 0 2px 14px;
 }
+/* Keep the next action available immediately after submitting a note. */
+main:has(.walk) ~ .toast {
+  top: calc(8px + env(safe-area-inset-top));
+  bottom: auto;
+  padding-block: 10px;
+  pointer-events: none;
+}
+main:has(.walk) ~ .toast button {
+  pointer-events: auto;
+}
 .walkLayout {
   display: grid;
   grid-template-columns: minmax(240px, 29%) minmax(0, 1fr);
@@ -364,6 +374,42 @@
 .walkBanner option {
   color: var(--ink);
   background: white;
+}
+.tourDefaults {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto auto minmax(0,1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 10px;
+  border: 1px solid #d6e4f8;
+  background: #edf4ff;
+  color: #104790;
+  font-size: 13px;
+  padding: 8px 13px;
+  border-radius: 12px;
+}
+.tourDefaults:hover {
+  border-color: #93bff8;
+}
+.tourDefaults svg {
+  width: 16px;
+}
+.tourDefaults span {
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quickHint {
+  display: block;
+  margin: -6px 2px 12px;
+}
+.noteRow .linkedTask,
+.noteReview .linkedTask {
+  background: #ddf8eb;
+  color: #047453;
 }
 .noteHead {
   margin: 20px 2px 12px;
@@ -665,6 +711,14 @@
   }
   .noteHead {
     margin: 15px 1px 11px;
+  }
+  .tourDefaults {
+    font-size: 12px;
+    padding: 7px 9px;
+    gap: 5px;
+  }
+  .quickHint {
+    font-size: 12px;
   }
   .noteRow {
     grid-template-columns: 65px minmax(0, 1fr) 36px;

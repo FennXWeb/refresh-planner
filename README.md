@@ -8,22 +8,24 @@ An independent, browser-based tool for planning Walmart refresh work. It is not 
 
 1. Open **Sample plan** to try the editable example or create a blank plan. Each plan has separate aisles, tasks and photos.
 2. In **Locations**, create a letter zone or a specialty zone for a backroom, sales floor or service area. Assign a unique letter code. To create several aisles, enter a range such as `1–12, 15`. Set **Features per aisle** and choose the exact **Feature numbers**. For just `L1-200`, set the count to `1` and select `200`. Numbers can skip ahead, such as `200` and `500`. Use the pencil beside an existing aisle to adjust it individually. Sections run from 1 to 99 and features from 100 to 9900 in hundreds.
-3. Choose **New task**. Enter instructions, a priority, a task type, an assignee and a due date as needed. Add photos from your device. The browser creates local JPEG copies up to 1,800 pixels on the long side.
+3. Choose **New task**. Enter instructions, a priority, a task type and a due date. To assign more than one person, separate names with commas in **Assigned to**, for example `Alex, Jordan Lee`. Each person appears in the filter and shares the same checklist. Add photos from your device. The browser creates local JPEG copies up to 1,800 pixels on the long side.
 4. Choose locations. **All basic aisles** excludes specialty zones. Use **Add matches** to combine filtered groups, or expand individual aisles for specific sections and features. Leave a task store-wide if it has no specific aisle.
-5. Open a task to check off individual aisles, edit the task, see attachments or finish the entire task. **Tasks** supports searching, sorting and combining filters.
-6. Use **Printouts** to select tasks and preview signature boxes for the associate and manager. Photos are optional. Print or save a PDF using the browser's print dialog.
+5. Open a task to check off each location. For example, selecting A1-1, A1-2, A1-200 and all of BR2 creates four mini tasks worth 25% each. For long lists, search by location or tap **Remaining**. **Complete all** checks every item. Unchecking one item reopens the task and keeps the other checks.
+6. Use **Printouts** to select tasks and preview location checklists, a sign-off box for each assignee and manager verification. Photos are optional. Print or save a PDF using the browser's print dialog.
 
 ## Walk a zone
 
-Open **Tour** and choose a zone, or open a zone in **Locations** and choose **Tour this zone**. Type next to any section or feature. Notes save automatically in this browser. The clipboard button opens a task with the location and note filled in for review.
+Open **Tour** and choose a zone, or open a zone in **Locations** and choose **Tour this zone**. Type next to any section or feature. Notes save automatically in this browser.
 
-**Next aisle** marks the current aisle as walked and takes you to the next unvisited one. **Previous** and **Jump to aisle** let you revisit a location without marking anything complete. Each zone shows its own percentage of aisles walked. **All zones** counts walked aisles across the whole plan. These percentages are separate from task completion.
+Press **Enter** to create a follow-up task for that exact section or feature. The first line supplies the title and the full note stays in the details. **Shift+Enter** adds a line. Blank notes and repeat submissions of the same open follow-up are skipped. Tap the clipboard to customize a task first or tap the checked clipboard to view an existing task. **Task defaults** sets the priority and assignees for future tour tasks in this plan. New plans start at Medium priority with no assignee.
 
-To stop for the day, tap the section or feature where you want to continue, then choose **Save & exit**. Wait for the save confirmation before closing the app. This saves your place without marking the current aisle complete. If you have finished that aisle, choose **Next aisle** before saving.
+**Complete aisle** marks the current aisle as walked, even with no notes, and takes you to the next unvisited aisle. **Previous** and **Jump to aisle** let you revisit a location without marking anything complete. Each zone shows its own percentage of aisles walked. **All zones** counts walked aisles across the whole plan. These percentages are separate from task completion.
+
+To stop for the day, tap the section or feature where you want to continue, then choose **Save & exit**. Wait for the save confirmation before closing the app. This saves your place without marking the current aisle complete.
 
 On the same device and browser, open the plan and tap **Resume** on the overview to return to your most recent unfinished tour. The bookmarked field is highlighted. You can also go to **Tour** to pick a different zone. Each zone remembers its own progress, even across days. JSON plan backups include these bookmarks.
 
-**Finish tour** shows a summary. Walking a zone again resets the visited count and keeps the notes.
+Completing the final aisle shows a summary. Walking a zone again resets the visited count and keeps the notes.
 
 Use **All notes** to search the plan or **Review notes** to see one zone. Open a note to edit it, or clear its text to remove it. If you renumber an aisle, the notes move with it.
 
@@ -37,7 +39,7 @@ Open **Data** (the two arrows on a phone) or **Import / export data** in the pla
 
 ## How progress works
 
-- Task completion includes all tasks.
+- Each master task counts once in overall task completion. Its percentage is the number of completed mini tasks divided by all selected locations. The last check completes the master task. Editing the location list preserves checks for unchanged locations.
 - An aisle counts as complete after it has assigned work and every assignment there is complete. All configured aisles count toward the total. Store-wide tasks do not change aisle progress.
 - On-time rate measures completed, dated tasks finished on or before the due date. Open and undated tasks are excluded.
 - The countdown uses calendar days until the latest due date in the plan, including completed tasks. Dates use the device's local timezone.

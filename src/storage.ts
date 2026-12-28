@@ -7,6 +7,9 @@ import {
   noteLimit,
   slots,
   keyDate,
+  ownerList,
+  taskKeys,
+  upgradeTask,
   type Catalog,
   type Plan,
   type Aisle,
@@ -39,9 +42,11 @@ export async function openPlanner(): Promise<Workspace> {
   const saved = await request<Workspace | undefined>(store.get('local'))
   if (saved) {
     // Convert older records in memory. The next ordinary save persists the new format.
-    for (const plan of saved.plans)
+    for (const plan of saved.plans) {
+      for (const task of plan.tasks) upgradeTask(task)
       for (const zone of plan.zones)
         for (const aisle of zone.aisles) aisle.features = readFeatures(aisle.features)
+    }
     return saved
   }
   const plan = samplePlan(),
@@ -116,7 +121,7 @@ export async function exportPlans(catalog: Catalog) {
     })
   }
   download(
-    new Blob([JSON.stringify({ format: 3, current: catalog.current, plans: catalog.plans, images })], {
+    new Blob([JSON.stringify({ format: 4, current: catalog.current, plans: catalog.plans, images })], {
       type: 'application/json',
     }),
     (catalog.plans.length > 1 ? 'refresh-all-' : 'refresh-') + keyDate() + '.backup.json',
@@ -127,7 +132,7 @@ export async function importPlans(file: File, existingNames: string[] = []) {
   const raw = JSON.parse(await file.text())
   const legacy = raw.format === 1 || raw.format === 2
   const input: Plan[] = legacy ? [raw.plan] : raw.plans
-  if ((!legacy && raw.format !== 3) || !Array.isArray(input) || !input.length)
+  if ((!legacy && raw.format !== 3 && raw.format !== 4) || !Array.isArray(input) || !input.length)
     throw Error('Unsupported backup.')
   const images: Images = {}
   const currentIndex = legacy ? 0 : input.findIndex((p) => p.id === raw.current)
@@ -160,6 +165,10 @@ function restorePlan(p: Plan, format: number, raw: Record<string, string>, image
     ids.add(id)
   }
   check(text(p.name) && !!p.name.trim() && Array.isArray(p.zones) && Array.isArray(p.tasks))
+  if (p.tourDefaults !== undefined) {
+    check(p.tourDefaults && text(p.tourDefaults.owner) && priorities.includes(p.tourDefaults.priority))
+    p.tourDefaults = { owner: ownerList(p.tourDefaults.owner), priority: p.tourDefaults.priority }
+  }
   const aisles = new Map<string, Aisle>(),
     codes = new Set<string>()
   for (const z of p.zones) {
@@ -232,12 +241,16 @@ function restorePlan(p: Plan, format: number, raw: Record<string, string>, image
     )
     for (const [id, parts] of Object.entries(t.targets)) {
       const aisle = aisles.get(id)
-      check(aisle && Array.isArray(parts) && parts.every((n) => slots(aisle).includes(n)))
+      check(aisle && Array.isArray(parts) && new Set(parts).size === parts.length &&
+        parts.every((n) => slots(aisle).includes(n)))
     }
+    const validChecks = new Set(format < 4 ? Object.keys(t.targets) : taskKeys(t.targets))
     check(
-      t.checked.every((id) => Object.hasOwn(t.targets, id)) &&
+      t.checked.every((id) => validChecks.has(id)) &&
         new Set(t.checked).size === t.checked.length,
     )
+    if (format === 4 && validChecks.size) check(!!t.done === (t.checked.length === validChecks.size))
+    upgradeTask(t)
     t.photos = t.photos.map((id) => {
       unique(id)
       const bytes = Uint8Array.from(atob(raw[id]), (c) => c.charCodeAt(0))

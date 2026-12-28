@@ -41,9 +41,17 @@ export type Task = {
   photos: string[]
   started: boolean
   done: string
-  checked: string[]
+  checked: string[] // stable aisle ID, or aisle ID and spot number for a section or feature
 }
-export type Plan = { id: string; name: string; zones: Zone[]; tasks: Task[]; sample: boolean }
+export type TourDefaults = Pick<Task, 'priority' | 'owner'>
+export type Plan = {
+  id: string
+  name: string
+  zones: Zone[]
+  tasks: Task[]
+  sample: boolean
+  tourDefaults?: TourDefaults
+}
 export type Catalog = { current: string; plans: Plan[] }
 export const uid = () => crypto.randomUUID() as string
 export const keyDate = (d = new Date()) =>
@@ -193,6 +201,71 @@ export function targetLabel(a: Location, parts: number[]) {
 export function labels(targets: Targets, all: Location[]) {
   return all.filter((a) => targets[a.id]).map((a) => targetLabel(a, targets[a.id]))
 }
+
+export function assignees(input: string) {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const value of input.split(',')) {
+    const name = value.trim().replace(/\s+/g, ' ')
+    const key = name.toLowerCase()
+    if (!name || seen.has(key)) continue
+    seen.add(key)
+    names.push(name)
+  }
+  return names
+}
+export const ownerList = (input: string) => assignees(input).join(', ')
+export function assignedTo(task: Task, name: string) {
+  const names = assignees(task.owner)
+  return names.length
+    ? names.some(person => person.toLowerCase() === name.toLowerCase())
+    : name === 'Unassigned'
+}
+
+// An entire aisle is one unit. Explicit spots each get their own unit instead.
+export function aisleKeys(id: string, parts: number[]) {
+  return parts.length ? parts.map(n => id + ':' + n) : [id]
+}
+export function taskKeys(targets: Targets) {
+  return Object.entries(targets).flatMap(([id, parts]) => aisleKeys(id, parts))
+}
+export function miniTasks(task: Task, all: Location[]) {
+  const checked = new Set(task.checked)
+  return all.flatMap(a => {
+    const parts = task.targets[a.id]
+    if (!parts) return []
+    return aisleKeys(a.id, parts).map((key, i) => {
+      const spot = parts[i]
+      return {
+        key,
+        label: spot ? a.label + '-' + spot : a.label,
+        kind: spot ? (spot >= 100 ? 'Feature' : 'Section') : 'Entire aisle',
+        done: checked.has(key),
+      }
+    })
+  })
+}
+export function taskProgress(task: Task) {
+  const total = Object.values(task.targets).reduce((n, parts) => n + (parts.length || 1), 0)
+  const completed = task.checked.length
+  return { total, completed, percent: total ? percentage(completed, total) : task.done ? 100 : 0 }
+}
+// Earlier plans only recorded whole-aisle checks, including for lists of spots.
+export function upgradeTask(task: Task) {
+  task.owner = ownerList(task.owner)
+  task.checked = task.done
+    ? taskKeys(task.targets)
+    : task.checked.flatMap(key => task.targets[key] ? aisleKeys(key, task.targets[key]) : [key])
+}
+export function retarget(task: Task, targets: Targets): Task {
+  const keys = taskKeys(targets)
+  const previous = new Set(task.checked)
+  const checked = keys.filter(key => previous.has(key))
+  const done = keys.length
+    ? checked.length === keys.length ? task.done || keyDate() : ''
+    : Object.keys(task.targets).length ? '' : task.done
+  return { ...task, targets, checked, done, started: !done && task.started }
+}
 export function summary(targets: Targets, all: Location[]) {
   const list = all.filter((a) => targets[a.id])
   if (!list.length) return 'Store-wide'
@@ -221,7 +294,7 @@ export function progress(plan: Plan, today = keyDate()) {
     const checked = new Set(t.checked)
     for (const id of Object.keys(t.targets)) {
       used.add(id)
-      if (!t.done && !checked.has(id)) pending.add(id)
+      if (!t.done && !aisleKeys(id, t.targets[id]).every(key => checked.has(key))) pending.add(id)
     }
   }
   const zones = plan.zones.map((z) => ({
@@ -248,13 +321,24 @@ export function toggleDone(t: Task): Task {
     ...t,
     done: t.done ? '' : keyDate(),
     started: false,
-    checked: t.done ? [] : Object.keys(t.targets),
+    checked: t.done ? [] : taskKeys(t.targets),
   }
 }
+function toggleKeys(t: Task, keys: string[]): Task {
+  const checked = new Set(t.checked)
+  const remove = keys.every(key => checked.has(key))
+  for (const key of keys) {
+    if (remove) checked.delete(key)
+    else checked.add(key)
+  }
+  const done = checked.size === taskProgress(t).total ? keyDate() : ''
+  return { ...t, checked: [...checked], started: !done, done }
+}
 export function checkAisle(t: Task, id: string): Task {
-  const checked = t.checked.includes(id) ? t.checked.filter((x) => x !== id) : [...t.checked, id]
-  const done = checked.length === Object.keys(t.targets).length ? keyDate() : ''
-  return { ...t, checked, started: !done, done }
+  return t.targets[id] ? toggleKeys(t, aisleKeys(id, t.targets[id])) : t
+}
+export function checkMiniTask(t: Task, key: string): Task {
+  return taskKeys(t.targets).includes(key) ? toggleKeys(t, [key]) : t
 }
 export const newTask = (targets: Targets = {}): Task => ({
   id: uid(),
@@ -270,6 +354,27 @@ export const newTask = (targets: Targets = {}): Task => ({
   done: '',
   checked: [],
 })
+export const defaultTourTask: TourDefaults = { priority: 'Medium', owner: '' }
+export function taskFromNote(aisle: Aisle, spot: number, location: string, settings = defaultTourTask) {
+  const notes = aisle.notes?.[spot] ?? ''
+  const firstLine = notes.trim().split(/\r?\n/, 1)[0]
+  return {
+    ...newTask({ [aisle.id]: [spot] }),
+    type: 'Tour follow-up',
+    priority: settings.priority,
+    owner: ownerList(settings.owner),
+    title: firstLine.slice(0, 160).trim() || 'Follow up at ' + location,
+    notes,
+  }
+}
+export function existingFollowUp(tasks: Task[], aisle: Aisle, spot: number) {
+  const note = aisle.notes?.[spot]?.trim()
+  if (!note) return
+  return tasks.find(t =>
+    !t.done && t.targets[aisle.id]?.length === 1 && t.targets[aisle.id][0] === spot &&
+    t.notes.trim() === note && Object.keys(t.targets).length === 1,
+  )
+}
 export const newPlan = (name: string): Plan => ({ id: uid(), name, zones: [], tasks: [], sample: false })
 export function samplePlan() {
   const plan = newPlan('Sample plan')
@@ -314,7 +419,7 @@ export function samplePlan() {
       done,
       notes: `Complete the ${type.toLowerCase()} in ${zone.name} and confirm the area is ready for customers.`,
     }
-    if (done) task.checked = [a.id]
+    if (done) task.checked = taskKeys(task.targets)
     plan.tasks.push(task)
     return task
   }

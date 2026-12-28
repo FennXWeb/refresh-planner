@@ -19,36 +19,62 @@ import {
   X,
 } from 'lucide-react'
 import {
-  checkAisle,
+  assignedTo,
+  assignees,
+  checkMiniTask,
   dateLabel,
-  keyDate,
   labels,
+  miniTasks,
   newTask,
+  ownerList,
   plural,
   priorities,
+  retarget,
   shift,
   status,
   summary,
-  targetLabel,
+  taskProgress,
   toggleDone,
   types,
   uid,
   type Task,
 } from './model'
-import { Actions, Alert, Confirm, Empty, Modal, Photo, Picker, SearchBox, usePlan } from './ui'
+import { Actions, Alert, AssigneeField, Confirm, Empty, Modal, Photo, Picker, SearchBox, usePlan } from './ui'
 import { convertPhoto, type Images } from './storage'
 
 const unique = (items: string[]) =>
   [...new Set(items)].filter(Boolean).sort((a, b) => a.localeCompare(b))
-function Avatar({ name }: { name: string }) {
+function Avatar({ name, others = 0, title }: { name: string; others?: number; title?: string }) {
   const words = name.trim().split(/\s+/)
   const initials = name ? (words[0][0] + (words.length > 1 ? words.at(-1)![0] : '')).toUpperCase() : '–'
   const index = Array.from(name).reduce((n, c) => n + c.charCodeAt(0), 0)
   return (
-    <span className="person" title={name || 'Unassigned'}>
+    <span className="person" title={title || name || 'Unassigned'}>
       <span className={'avatar tone' + (index % 6)}>{initials}</span>
-      <span>{name || 'Unassigned'}</span>
+      {others > 0 && <b className="others" aria-label={others + ' more people'}>+{others}</b>}
+      <span>{title || name || 'Unassigned'}</span>
     </span>
+  )
+}
+function People({ owner, expanded = false }: { owner: string; expanded?: boolean }) {
+  const names = assignees(owner)
+  if (names.length < 2) return <Avatar name={names[0] ?? ''} />
+  if (!expanded) return <Avatar name={names[0]} others={names.length - 1} title={names.join(', ')} />
+  return (
+    <div className="wrap sharedPeople">
+      {names.map(name => <Avatar key={name} name={name} />)}
+    </div>
+  )
+}
+
+function ProgressLine({ task }: { task: Task }) {
+  const { total, completed, percent } = taskProgress(task)
+  if (total < 2) return null
+  return (
+    <small className="miniProgress">
+      <span className="bar"><span style={{ width: percent + '%' }} /></span>
+      <b>{percent}%</b> · {completed}/{total} mini tasks
+    </small>
   )
 }
 function Priority({ task: t }: { task: Task }) {
@@ -80,12 +106,13 @@ export function TaskEditor({ original, close }: { original: Task; close: () => v
   const [draft, setDraft] = useState(original),
     [choosing, choose] = useState(false)
   const [custom, setCustom] = useState(false)
-  const availableTypes = unique([...types, ...plan.tasks.map((t) => t.type)])
+  const availableTypes = unique([...types, original.type, ...plan.tasks.map((t) => t.type)])
   const [images, setImages] = useState<Images>({}),
     [loading, setLoading] = useState(false),
     [error, setError] = useState('')
   const patch = (part: Partial<Task>) => setDraft((prev) => ({ ...prev, ...part }))
   const assigned = labels(draft.targets, all)
+  const { total } = taskProgress(draft)
   const editing = plan.tasks.some((t) => t.id === draft.id)
   const [discard, setDiscard] = useState(false)
   const cancel = () => (draft === original ? close() : setDiscard(true))
@@ -110,23 +137,12 @@ export function TaskEditor({ original, close }: { original: Task; close: () => v
       setError('Enter a title and task type.')
       return
     }
-    const checked = draft.checked.filter(
-      (id) => draft.targets[id] && String(draft.targets[id]) === String(original.targets[id]),
-    )
-    const changed = JSON.stringify(original.targets) !== JSON.stringify(draft.targets)
-    const done = changed
-      ? checked.length > 0 && checked.length === assigned.length
-        ? draft.done || keyDate()
-        : ''
-      : draft.done
-    const task = {
-      ...draft,
-      checked,
-      done,
-      owner: draft.owner.trim(),
+    const task = retarget({
+      ...draft, targets: original.targets,
+      owner: ownerList(draft.owner),
       type: draft.type.trim(),
       title: draft.title.trim(),
-    }
+    }, draft.targets)
     const tasks = editing ? plan.tasks.map((t) => (t.id === draft.id ? task : t)) : [task, ...plan.tasks]
     if (await save({ ...plan, tasks }, editing ? 'Task updated' : 'Task created', images)) close()
   }
@@ -193,21 +209,7 @@ export function TaskEditor({ original, close }: { original: Task; close: () => v
             </label>
           )}
           <div className="pair">
-            <label>
-              Assigned to
-              <input
-                list="people"
-                placeholder="Unassigned"
-                maxLength={80}
-                value={draft.owner}
-                onChange={(e) => patch({ owner: e.target.value })}
-              />
-            </label>
-            <datalist id="people">
-              {unique(plan.tasks.map((t) => t.owner)).map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </datalist>
+            <AssigneeField value={draft.owner} change={owner => patch({ owner })} />
             <label>
               Due date
               <input
@@ -232,6 +234,7 @@ export function TaskEditor({ original, close }: { original: Task; close: () => v
               <b>{assigned.length ? 'Change' : 'Choose locations'}</b>
               <ChevronRight />
             </button>
+            {total > 1 && <small>{total} mini tasks · Each selected location counts equally.</small>}
             {original.done && JSON.stringify(original.targets) !== JSON.stringify(draft.targets) && (
               <small>Adding or changing locations may reopen this task.</small>
             )}
@@ -308,11 +311,60 @@ export function TaskEditor({ original, close }: { original: Task; close: () => v
     </Modal>
   )
 }
+function MiniChecklist({ task }: { task: Task }) {
+  const { all, busy, update } = usePlan()
+  const [query, search] = useState('')
+  const [remaining, setRemaining] = useState(false)
+  const { total, completed, percent } = taskProgress(task)
+  const items = miniTasks(task, all)
+  const shown = items.filter(item =>
+    (!remaining || !item.done) && item.label.toLowerCase().includes(query.trim().toLowerCase()),
+  )
+  return (
+    <section className="stack compact miniList">
+      <div className="between">
+        <h3>{total > 1 ? 'Mini tasks' : 'Aisle location'}</h3>
+        <small aria-live="polite">{completed} of {total} complete · <strong>{percent}%</strong></small>
+      </div>
+      <span className="bar" role="progressbar" aria-label="Task completion" aria-valuenow={percent}>
+        <span style={{ width: percent + '%' }} />
+      </span>
+      {total > 6 && (
+        <div className="wrap miniTools">
+          <SearchBox value={query} set={search} placeholder="Find a location" />
+          <button className="chip" aria-pressed={remaining} onClick={() => setRemaining(!remaining)}>
+            Remaining ({total - completed})
+          </button>
+        </div>
+      )}
+      <div className="pickerList">
+        {shown.map(item => (
+          <label className="inline checkRow" key={item.key}>
+            <input
+              type="checkbox"
+              aria-label={item.label}
+              checked={item.done}
+              disabled={busy}
+              onChange={() => {
+                const next = checkMiniTask(task, item.key)
+                void update(next, next.done ? 'Task completed' : '')
+              }}
+            />
+            <b>{item.label}</b>
+            <small className="push">{item.kind}</small>
+          </label>
+        ))}
+        {!shown.length && <p className="pad muted">{remaining && completed === total ? 'All locations complete' : 'No matching locations'}</p>}
+      </div>
+    </section>
+  )
+}
+
 export function TaskDetail({ task: t, close }: { task: Task; close: () => void }) {
-  const { plan, all, save, update, edit, print, busy } = usePlan()
+  const { plan, save, update, edit, print, busy } = usePlan()
   const [remove, ask] = useState(false),
     [photo, show] = useState('')
-  const targets = all.filter((a) => t.targets[a.id])
+  const { total } = taskProgress(t)
   return (
     <Modal title="Task details" close={close} wide>
       <div className="stack pad">
@@ -323,7 +375,7 @@ export function TaskDetail({ task: t, close }: { task: Task; close: () => void }
         </div>
         <h2>{t.title}</h2>
         <div className="between detailMeta">
-          <Avatar name={t.owner} />
+          <People owner={t.owner} expanded />
           <span className="inline muted">
             <CalendarDays />
             {t.due ? 'Due ' + dateLabel(t.due, true) : 'No due date'}
@@ -346,28 +398,8 @@ export function TaskDetail({ task: t, close }: { task: Task; close: () => void }
             ))}
           </div>
         )}
-        {targets.length ? (
-          <div className="stack compact">
-            <div className="between">
-              <h3>Aisle locations</h3>
-              <small>
-                {t.checked.length} of {targets.length} complete
-              </small>
-            </div>
-            <div className="pickerList">
-              {targets.map((a) => (
-                <label className="inline checkRow" key={a.id}>
-                  <input
-                    type="checkbox"
-                    checked={t.checked.includes(a.id)}
-                    disabled={busy}
-                    onChange={() => update(checkAisle(t, a.id), 'Aisle progress saved')}
-                  />
-                  {targetLabel(a, t.targets[a.id])}
-                </label>
-              ))}
-            </div>
-          </div>
+        {total ? (
+          <MiniChecklist task={t} />
         ) : (
           <div className="inline muted">
             <MapPin />
@@ -416,7 +448,7 @@ export function TaskDetail({ task: t, close }: { task: Task; close: () => void }
           ) : (
             <>
               <Check />
-              Mark complete
+              {total > 1 ? 'Complete all' : 'Mark complete'}
             </>
           )}
         </button>
@@ -489,8 +521,9 @@ function TaskList({
                 {summary(t.targets, all)}
                 <span className="dot" /> {t.type}
               </small>
+              <ProgressLine task={t} />
             </span>
-            <Avatar name={t.owner} />
+            <People owner={t.owner} />
             <Priority task={t} />
             <Due task={t} />
             {!short && (
@@ -552,8 +585,33 @@ export function Queue() {
     </section>
   )
 }
+function PrintedLocations({ task }: { task: Task }) {
+  const { all } = usePlan()
+  const items = miniTasks(task, all)
+  const { completed, total, percent } = taskProgress(task)
+  if (total < 2) return <p><b>Location</b> {items[0]?.label ?? 'Store-wide'}</p>
+  return (
+    <>
+      <p><b>Mini tasks</b> · {completed} of {total} complete · {percent}%</p>
+      <div className="printedLocations">
+        {items.map(item => (
+          <span key={item.key}><i>{item.done && <Check />}</i>{item.label}</span>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function signatureLabels(task: Task) {
+  const names = assignees(task.owner)
+  const associates = names.length > 1
+    ? names.map(name => 'Associate sign-off · ' + name)
+    : ['Associate sign-off']
+  return [...associates, 'Manager verification']
+}
+
 function Sheet({ tasks, close }: { tasks: Task[]; close: () => void }) {
-  const { plan, all, today } = usePlan()
+  const { plan, today } = usePlan()
   const [photos, include] = useState(false)
   return (
     <div className="preview">
@@ -585,9 +643,7 @@ function Sheet({ tasks, close }: { tasks: Task[]; close: () => void }) {
               {t.type} · Assigned to <b>{t.owner || '________________'}</b> ·{' '}
               {t.due ? 'Due ' + dateLabel(t.due, true) : 'No due date'}
             </p>
-            <p>
-              <b>Locations</b> {labels(t.targets, all).join(' · ') || 'Store-wide'}
-            </p>
+            <PrintedLocations task={t} />
             {t.notes && <p className="notes">{t.notes}</p>}
             {photos && (
               <div className="wrap">
@@ -597,7 +653,7 @@ function Sheet({ tasks, close }: { tasks: Task[]; close: () => void }) {
               </div>
             )}
             <div className="signatures">
-              {['Associate sign-off', 'Manager verification'].map((label) => (
+              {signatureLabels(t).map((label) => (
                 <div key={label}>
                   <b>
                     <i />
@@ -636,7 +692,7 @@ export function Tasks({
     Status: ['Open', 'To do', 'In progress', 'Completed', 'Today', 'Overdue'],
     Type: unique(plan.tasks.map((t) => t.type)),
     Priority: [...priorities],
-    'Assigned to': unique(plan.tasks.map((t) => t.owner || 'Unassigned')),
+    'Assigned to': unique(assignees(plan.tasks.map(t => t.owner || 'Unassigned').join(','))),
     Location: ['Store-wide', ...plan.zones.map((z) => 'Zone ' + z.code), ...all.map((a) => a.label)],
   }
   const filtered = plan.tasks
@@ -658,7 +714,7 @@ export function Tasks({
       if (
         (f.Type && t.type !== f.Type) ||
         (f.Priority && t.priority !== f.Priority) ||
-        (f['Assigned to'] && (t.owner || 'Unassigned') !== f['Assigned to'])
+        (f['Assigned to'] && !assignedTo(t, f['Assigned to']))
       )
         return false
       if (

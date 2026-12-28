@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,32 +8,39 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPlus,
+  ClipboardCheck,
   Download,
   MapPin,
   NotebookPen,
   Route,
   Save,
+  SlidersHorizontal,
 } from 'lucide-react'
 import {
   advanceTour,
   bookmark,
   dateLabel,
   keyDate,
-  newTask,
+  defaultTourTask,
+  existingFollowUp,
   noteCount,
   noteLimit,
+  ownerList,
   percentage,
   plural,
+  priorities,
   series,
   setNote,
   shift,
+  taskFromNote,
   tourNotes,
   tourProgress,
   zoneNoteCount,
   type Aisle,
+  type TourDefaults,
   type Zone,
 } from './model'
-import { Empty, Modal, SearchBox, usePlan, ZoneBadge } from './ui'
+import { Actions, AssigneeField, Empty, Modal, SearchBox, usePlan, ZoneBadge } from './ui'
 
 const complete = (z: Zone) => !!z.aisles.length && z.tour?.visited.length === z.aisles.length
 const title = (z: Zone) => 'Zone ' + z.code + (z.name ? ' · ' + z.name : '')
@@ -81,19 +88,63 @@ export function ResumeTour() {
   )
 }
 
+function TourSettings() {
+  const { plan, save, busy } = usePlan()
+  const defaults = plan.tourDefaults ?? defaultTourTask
+  const [draft, set] = useState<TourDefaults>()
+  const close = () => set(undefined)
+  async function submit() {
+    if (!draft || busy) return
+    const tourDefaults = { ...draft, owner: ownerList(draft.owner) }
+    if (await save({ ...plan, tourDefaults }, 'Tour task defaults saved')) close()
+  }
+  return (
+    <>
+      <button className="tourDefaults" onClick={() => set(defaults)} disabled={busy}>
+        <SlidersHorizontal />
+        <strong>Task defaults</strong>
+        <span>{defaults.priority} · {defaults.owner || 'Unassigned'}</span>
+        <ChevronRight />
+      </button>
+      {draft && (
+        <Modal title="Tour task defaults" close={close}>
+          <form onSubmit={e => { e.preventDefault(); void submit() }}>
+            <div className="stack pad">
+              <p>Use these settings for new tasks from tour notes in this plan.</p>
+              <label>
+                Priority
+                <select
+                  value={draft.priority}
+                  onChange={e => set({ ...draft, priority: e.target.value as TourDefaults['priority'] })}
+                >
+                  {priorities.map(n => <option key={n}>{n}</option>)}
+                </select>
+              </label>
+              <AssigneeField value={draft.owner} change={owner => set({ ...draft, owner })} />
+            </div>
+            <Actions close={close}>
+              <button className="btn primary" disabled={busy}>Save defaults</button>
+            </Actions>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 function TaskFromNote({ aisle, spot, location }: { aisle: Aisle; spot: number; location: string }) {
-  const { edit } = usePlan()
-  const text = aisle.notes?.[spot] ?? ''
-  const launch = () =>
-    edit({ ...newTask({ [aisle.id]: [spot] }), title: 'Follow up at ' + location, notes: text })
+  const { edit, plan, view, busy } = usePlan()
+  const existing = existingFollowUp(plan.tasks, aisle, spot)
+  const label = (existing ? 'View task for ' : 'Create task for ') + location
   return (
     <button
-      className="icon followUp"
-      title={'Create task for ' + location}
-      aria-label={'Create task for ' + location}
-      onClick={launch}
+      className={'icon followUp' + (existing ? ' linkedTask' : '')}
+      title={label}
+      aria-label={label}
+      disabled={busy}
+      onClick={() => existing ? view(existing) : edit(taskFromNote(aisle, spot, location, plan.tourDefaults))}
     >
-      <ClipboardPlus />
+      {existing ? <ClipboardCheck /> : <ClipboardPlus />}
     </button>
   )
 }
@@ -113,10 +164,30 @@ function NoteField({
   mark: () => void
   marked: boolean
 }) {
-  const { busy } = usePlan()
+  const { busy, plan, save } = usePlan()
   const ref = useRef<HTMLTextAreaElement>(null)
+  const shiftBreak = useRef(false)
   const location = code + '-' + spot,
     value = aisle.notes?.[spot] ?? ''
+  function createTask() {
+    if (busy || !value.trim() || existingFollowUp(plan.tasks, aisle, spot)) return
+    const task = taskFromNote(aisle, spot, location, plan.tourDefaults)
+    void save({ ...plan, tasks: [task, ...plan.tasks] }, 'Task created for ' + location)
+  }
+  // Some mobile keyboards insert a paragraph without a keyboard Enter event.
+  const mobileSubmit = useEffectEvent(createTask)
+  useEffect(() => {
+    const field = ref.current!
+    function beforeInput(event: InputEvent) {
+      if (event.isComposing || shiftBreak.current || !event.cancelable) return
+      if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
+        event.preventDefault()
+        mobileSubmit()
+      }
+    }
+    field.addEventListener('beforeinput', beforeInput)
+    return () => field.removeEventListener('beforeinput', beforeInput)
+  }, [])
   useLayoutEffect(() => {
     const el = ref.current!
     function size() {
@@ -151,10 +222,21 @@ function NoteField({
         id={'spot-' + spot}
         aria-label={'Note for ' + location}
         autoComplete="off"
+        enterKeyHint="send"
+        aria-keyshortcuts="Enter Shift+Enter"
         maxLength={noteLimit}
         readOnly={busy}
         value={value}
         onFocus={mark}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
+          shiftBreak.current = e.shiftKey
+          if (e.shiftKey) return
+          e.preventDefault()
+          if (!e.repeat) createTask()
+        }}
+        onKeyUp={() => { shiftBreak.current = false }}
+        onBlur={() => { shiftBreak.current = false }}
         placeholder="Add a note…"
         onChange={(e) => change(e.target.value)}
       />
@@ -437,10 +519,12 @@ export function Tour({ initial }: { initial: string }) {
   const next = advanceTour(zone, index)
   const finish = next.visited.length === zone.aisles.length
   const nextAisle = zone.aisles.find((a) => a.id === next.current)!
-  function advance() {
+  async function advance() {
     if (!zone || busy) return
-    saveZone({ ...zone, tour: { ...next, updatedAt: Date.now() } })
-    if (finish) review(zone)
+    if (complete(zone)) return review(zone)
+    const walked = { ...zone, tour: { ...next, updatedAt: Date.now() } }
+    const zones = plan.zones.map(z => z.id === walked.id ? walked : z)
+    if (await save({ ...plan, zones }, '') && finish) review(walked)
   }
   async function pause() {
     if (!zone || !aisle || busy) return
@@ -534,6 +618,7 @@ export function Tour({ initial }: { initial: string }) {
               </select>
             </label>
           </div>
+          <TourSettings />
           <div className="between noteHead">
             <h2>Aisle notes</h2>
             <small className={'inline saved ' + noteState} role="status">
@@ -552,6 +637,7 @@ export function Tour({ initial }: { initial: string }) {
               )}
             </small>
           </div>
+          <small className="quickHint">Enter creates a task. Shift + Enter adds a line.</small>
           <section key={aisle.id} className="card noteFields">
             {[series(aisle.sections), aisle.features].map(
               (group, i) =>
@@ -577,7 +663,7 @@ export function Tour({ initial }: { initial: string }) {
           </section>
           <small className="inline taskTip">
             <ClipboardPlus />
-            Create a task from any note with the clipboard button.
+            Use the clipboard to edit a task before creating it or view a saved task.
           </small>
           <div className="walkActions">
             <button
@@ -594,10 +680,15 @@ export function Tour({ initial }: { initial: string }) {
               {busy ? 'Saving…' : 'Save & exit'}
             </button>
             <button className="btn primary" disabled={busy} onClick={advance}>
-              {finish ? (
+              {!seen.has(aisle.id) ? (
                 <>
                   <Check />
-                  Finish tour
+                  <span>Complete aisle</span>
+                </>
+              ) : finish ? (
+                <>
+                  <Check />
+                  View summary
                 </>
               ) : (
                 <>

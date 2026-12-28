@@ -219,6 +219,8 @@ function Definitions({ close }: { close: () => void }) {
       <div className="pad stack explanation">
         <div>
           <h3>Task completion</h3>Completed tasks divided by all tasks, including store-wide work.
+          Each selected aisle, section or feature counts equally toward its parent task. The parent
+          counts as one completed task when all its mini tasks are checked.
         </div>
         <div>
           <h3>Aisles complete</h3>An aisle is complete when it has work assigned and all of it is checked

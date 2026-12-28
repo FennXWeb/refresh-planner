@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, MapPin, Plus, Search, TriangleAlert, X } from 'lucide-react'
 import {
+  assignees,
   featureOptions,
   keepTour,
   kinds,
@@ -39,6 +40,37 @@ export type Planner = {
 }
 export const Context = createContext<Planner>(null!)
 export const usePlan = () => useContext(Context)
+export function AssigneeField({ value, change }: { value: string; change: (input: string) => void }) {
+  const { plan } = usePlan()
+  const id = useId()
+  const names = assignees(value)
+  const prefix = value.slice(0, value.lastIndexOf(',') + 1)
+  const selected = assignees(prefix).map(n => n.toLowerCase())
+  const known = assignees([...plan.tasks.map(t => t.owner), plan.tourDefaults?.owner].join(','))
+  return (
+    <div className="field">
+      <label htmlFor={id}>Assigned to</label>
+      <input
+        id={id}
+        list={id + '-people'}
+        aria-describedby={id + '-hint'}
+        placeholder="Unassigned"
+        autoComplete="off"
+        maxLength={500}
+        value={value}
+        onChange={e => change(e.target.value)}
+      />
+      <datalist id={id + '-people'}>
+        {known.sort().filter(n => !selected.includes(n.toLowerCase())).map(n => (
+          <option key={n} value={(prefix ? prefix + ' ' : '') + n} />
+        ))}
+      </datalist>
+      <small id={id + '-hint'}>
+        {names.length > 1 ? names.length + ' people · ' : ''}Separate names with commas.
+      </small>
+    </div>
+  )
+}
 export function Modal({
   children,
   title,
