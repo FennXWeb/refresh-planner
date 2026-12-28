@@ -1,0 +1,195 @@
+import {
+  kinds,
+  priorities,
+  uid,
+  samplePlan,
+  slots,
+  keyDate,
+  type Catalog,
+  type Plan,
+  type Aisle,
+} from './model'
+
+export type Images = Record<string, Blob>
+export type Workspace = Catalog & { version: number }
+let db: IDBDatabase
+function request<T>(r: IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  })
+}
+function finished(tx: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error || new Error('Could not save changes.'))
+  })
+}
+export async function openPlanner(): Promise<Workspace> {
+  const req = indexedDB.open('refresh-planner-v1', 1)
+  req.onupgradeneeded = () => {
+    req.result.createObjectStore('plans')
+    req.result.createObjectStore('photos')
+  }
+  db = await request(req)
+  const tx = db.transaction('plans', 'readwrite'),
+    store = tx.objectStore('plans')
+  const saved = await request<Workspace | undefined>(store.get('local'))
+  if (saved) return saved
+  const plan = samplePlan(),
+    initial = { current: plan.id, plans: [plan], version: 1 }
+  store.add(initial, 'local')
+  await finished(tx)
+  return initial
+}
+const photoKeys = (data: Catalog) => data.plans.flatMap((p) => p.tasks.flatMap((t) => t.photos))
+export async function persist(
+  previous: Workspace,
+  next: Catalog,
+  images: Images = {},
+): Promise<Workspace> {
+  const tx = db.transaction(['plans', 'photos'], 'readwrite')
+  const plans = tx.objectStore('plans'),
+    photos = tx.objectStore('photos')
+  const current: Workspace | undefined = await request(plans.get('local'))
+  if (current?.version !== previous.version)
+    throw Error('This planner changed in another tab. Reload before editing.')
+  const updated = { ...next, version: previous.version + 1 }
+  const keep = new Set(photoKeys(updated))
+  for (const key of photoKeys(previous)) if (!keep.has(key)) photos.delete(key)
+  for (const [id, blob] of Object.entries(images)) if (keep.has(id)) photos.add(blob, id)
+  plans.put(updated, 'local')
+  await finished(tx)
+  return updated
+}
+export const readPhoto = (id: string): Promise<Blob> =>
+  request(db.transaction('photos').objectStore('photos').get(id))
+export async function convertPhoto(file: File): Promise<Blob> {
+  if (!/^image\/(jpeg|png|webp|avif|heic|heif)$/i.test(file.type) || file.size > 25 * 1024 * 1024)
+    throw Error('Choose a supported photo up to 25 MB. Try JPEG or PNG.')
+  const source = await createImageBitmap(file).catch(() => {
+    throw Error('Cannot read this image. Try JPEG or PNG.')
+  })
+  const canvas = document.createElement('canvas')
+  const ratio = Math.min(1, 1800 / Math.max(source.width, source.height))
+  canvas.width = Math.max(1, Math.round(source.width * ratio))
+  canvas.height = Math.max(1, Math.round(source.height * ratio))
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  source.close()
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(Error('Cannot save photo.'))),
+      'image/jpeg',
+      0.86,
+    ),
+  )
+}
+export async function exportPlan(plan: Plan) {
+  const images: Record<string, string> = {}
+  for (const key of plan.tasks.flatMap((t) => t.photos)) {
+    const blob = await readPhoto(key)
+    images[key] = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve((reader.result as string).split(',')[1])
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(blob)
+    })
+  }
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify({ format: 1, plan, images })], { type: 'application/json' }),
+  )
+  const link = document.createElement('a')
+  link.download = 'refresh-' + keyDate() + '.backup.json'
+  link.href = url
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+export async function importPlan(file: File) {
+  const {
+    format,
+    plan: p,
+    images: raw,
+  }: { format: number; plan: Plan; images: Record<string, string> } = JSON.parse(await file.text())
+  const check = (b: unknown) => {
+    if (!b) throw Error('Invalid backup.')
+  }
+  const text = (v: string) => typeof v === 'string'
+  const validDay = (v: string) =>
+    text(v) && (!v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && keyDate(new Date(v + 'T12:00:00')) === v))
+  const ids = new Set<string>(),
+    images: Images = {}
+  function unique(id: string) {
+    check(text(id) && /^[0-9a-f-]{36}$/.test(id) && !ids.has(id))
+    ids.add(id)
+  }
+  check(
+    format === 1 && text(p.name) && !!p.name.trim() && Array.isArray(p.zones) && Array.isArray(p.tasks),
+  )
+  const aisles = new Map<string, Aisle>(),
+    codes = new Set<string>()
+  for (const z of p.zones) {
+    unique(z.id)
+    check(
+      kinds.includes(z.kind) &&
+        text(z.name) &&
+        text(z.code) &&
+        /^[A-Z]{1,5}$/.test(z.code) &&
+        !codes.has(z.code) &&
+        Array.isArray(z.aisles),
+    )
+    codes.add(z.code)
+    const numbers = new Set<number>()
+    for (const a of z.aisles) {
+      unique(a.id)
+      check(
+        [a.n, a.sections, a.features].every(Number.isInteger) &&
+          a.n > 0 &&
+          a.n <= 9999 &&
+          !numbers.has(a.n) &&
+          a.sections >= 0 &&
+          a.sections <= 99 &&
+          a.features >= 0 &&
+          a.features <= 99,
+      )
+      numbers.add(a.n)
+      aisles.set(a.id, a)
+    }
+  }
+  for (const t of p.tasks) {
+    unique(t.id)
+    check(
+      [t.title, t.type, t.notes, t.owner].every(text) &&
+        priorities.includes(t.priority) &&
+        validDay(t.due) &&
+        validDay(t.done) &&
+        typeof t.started === 'boolean',
+    )
+    check(
+      t.targets &&
+        typeof t.targets === 'object' &&
+        !Array.isArray(t.targets) &&
+        Array.isArray(t.checked) &&
+        Array.isArray(t.photos),
+    )
+    for (const [id, parts] of Object.entries(t.targets)) {
+      const aisle = aisles.get(id)
+      check(aisle && Array.isArray(parts) && parts.every((n) => slots(aisle).includes(n)))
+    }
+    check(
+      t.checked.every((id) => Object.hasOwn(t.targets, id)) &&
+        new Set(t.checked).size === t.checked.length,
+    )
+    t.photos = t.photos.map((id) => {
+      unique(id)
+      const bytes = Uint8Array.from(atob(raw[id]), (c) => c.charCodeAt(0))
+      check(bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
+      const key = uid()
+      images[key] = new Blob([bytes], { type: 'image/jpeg' })
+      return key
+    })
+  }
+  return { plan: { ...p, id: uid(), name: p.name + ' (restored)', sample: false }, images }
+}

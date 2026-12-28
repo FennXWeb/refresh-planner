@@ -1,0 +1,10 @@
+node_modules/
+dist/
+output/
+.playwright-cli/
+.env*
+*.local
+*.log
+*.pdf
+*.zip
+*.backup.json

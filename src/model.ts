@@ -1,0 +1,249 @@
+export const kinds = ['Basic', 'Backroom', 'Sales floor', 'Service area'] as const
+export const priorities = ['High', 'Medium', 'Low'] as const
+export const types = [
+  'Modular reset',
+  'Signage',
+  'Cleaning',
+  'Fixtures',
+  'Stocking',
+  'Pricing',
+  'Safety',
+  'Inspection',
+  'Other',
+]
+export type Aisle = { id: string; n: number; sections: number; features: number }
+export type Zone = {
+  id: string
+  code: string
+  name: string
+  kind: (typeof kinds)[number]
+  aisles: Aisle[]
+}
+export type Location = Aisle & { zone: string; code: string; label: string; kind: Zone['kind'] }
+export type Targets = Record<string, number[]> // empty array = entire aisle
+export type Task = {
+  id: string
+  title: string
+  type: string
+  owner: string
+  priority: (typeof priorities)[number]
+  due: string
+  notes: string
+  targets: Targets
+  photos: string[]
+  started: boolean
+  done: string
+  checked: string[]
+}
+export type Plan = { id: string; name: string; zones: Zone[]; tasks: Task[]; sample: boolean }
+export type Catalog = { current: string; plans: Plan[] }
+export const uid = () => crypto.randomUUID() as string
+export const keyDate = (d = new Date()) =>
+  [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+export function shift(days: number, base = keyDate()) {
+  const d = new Date(base + 'T12:00:00')
+  d.setDate(d.getDate() + days)
+  return keyDate(d)
+}
+export const daysLeft = (day: string, now = keyDate()) =>
+  Math.round((Date.parse(day) - Date.parse(now)) / 86400000)
+export const dateLabel = (day: string, year = false) =>
+  day
+    ? new Date(day + 'T12:00:00').toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: year ? 'numeric' : undefined,
+      })
+    : 'No due date'
+export const plural = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's')
+export const percentage = (n: number, total: number) =>
+  total ? Math.min(n === total ? 100 : 99, Math.round((n * 100) / total)) : 0
+export const series = (count: number, by = 1) => Array.from({ length: count }, (_, i) => (i + 1) * by)
+export const slots = (a: Aisle) => [...series(a.sections), ...series(a.features, 100)]
+export const locations = (plan: Plan): Location[] =>
+  plan.zones.flatMap((z) =>
+    z.aisles.map((a) => ({ ...a, zone: z.id, code: z.code, label: z.code + a.n, kind: z.kind })),
+  )
+export function parseNumbers(input: string, max = 9999) {
+  const values = new Set<number>()
+  if (!input.trim()) return []
+  for (const entry of input.split(',')) {
+    const match = entry.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/)
+    if (!match) throw new Error('Use numbers or ranges separated by commas, like 1, 3–6.')
+    const lo = Number(match[1]),
+      hi = Number(match[2] || match[1])
+    if (lo < 1 || hi > max || lo > hi) throw new Error(`Choose ascending numbers between 1 and ${max}.`)
+    for (let i = lo; i <= hi; i++) values.add(i)
+  }
+  return [...values].sort((a, b) => a - b)
+}
+export function targetLabel(a: Location, parts: number[]) {
+  return a.label + (parts.length ? '-' + parts.join(', ' + a.label + '-') : '')
+}
+export function labels(targets: Targets, all: Location[]) {
+  return all.filter((a) => targets[a.id]).map((a) => targetLabel(a, targets[a.id]))
+}
+export function summary(targets: Targets, all: Location[]) {
+  const list = all.filter((a) => targets[a.id])
+  if (!list.length) return 'Store-wide'
+  if (list.length === 1) {
+    const [a] = list,
+      parts = targets[a.id]
+    return (
+      targetLabel(a, parts.slice(0, 2)) + (parts.length > 2 ? ' +' + (parts.length - 2) + ' more' : '')
+    )
+  }
+  return (
+    list
+      .slice(0, 2)
+      .map((a) => a.label)
+      .join(', ') + (list.length > 2 ? ' +' + (list.length - 2) + ' more' : '')
+  )
+}
+export function progress(plan: Plan, today = keyDate()) {
+  const completed = plan.tasks.filter((t) => t.done)
+  const dated = completed.filter((t) => t.due)
+  const timely = dated.filter((t) => t.done <= t.due).length
+  const latest = plan.tasks.reduce((value, t) => (t.due > value ? t.due : value), '')
+  const used = new Set<string>(),
+    pending = new Set<string>()
+  for (const t of plan.tasks) {
+    const checked = new Set(t.checked)
+    for (const id of Object.keys(t.targets)) {
+      used.add(id)
+      if (!t.done && !checked.has(id)) pending.add(id)
+    }
+  }
+  const zones = plan.zones.map((z) => ({
+    ...z,
+    complete: z.aisles.filter((a) => used.has(a.id) && !pending.has(a.id)).length,
+  }))
+  const count = zones.reduce((n, z) => n + z.aisles.length, 0)
+  return {
+    completed: completed.length,
+    total: plan.tasks.length,
+    timely,
+    dated: dated.length,
+    latest,
+    days: latest ? daysLeft(latest, today) : null,
+    zones,
+    count,
+    complete: used.size - pending.size,
+  }
+}
+export const status = (t: Task) =>
+  t.done ? 'Completed' : t.started || t.checked.length ? 'In progress' : 'To do'
+export function toggleDone(t: Task): Task {
+  return {
+    ...t,
+    done: t.done ? '' : keyDate(),
+    started: false,
+    checked: t.done ? [] : Object.keys(t.targets),
+  }
+}
+export function checkAisle(t: Task, id: string): Task {
+  const checked = t.checked.includes(id) ? t.checked.filter((x) => x !== id) : [...t.checked, id]
+  const done = checked.length === Object.keys(t.targets).length ? keyDate() : ''
+  return { ...t, checked, started: !done, done }
+}
+export const newTask = (targets: Targets = {}): Task => ({
+  id: uid(),
+  title: '',
+  type: types[0],
+  owner: '',
+  priority: 'Medium',
+  due: '',
+  notes: '',
+  targets,
+  photos: [],
+  started: false,
+  done: '',
+  checked: [],
+})
+export const newPlan = (name: string): Plan => ({ id: uid(), name, zones: [], tasks: [], sample: false })
+export function samplePlan() {
+  const plan = newPlan('Sample plan')
+  plan.sample = true
+  const counts = [8, 6, 6, 5, 3, 2],
+    finished = [6, 3, 4, 2, 1, 0]
+  plan.zones = ['Grocery', 'Consumables', 'Apparel', 'Home', 'Electronics', 'Receiving'].map(
+    (name, i) => ({
+      id: uid(),
+      name,
+      code: ['A', 'B', 'C', 'D', 'E', 'BR'][i],
+      kind: i === 5 ? 'Backroom' : 'Basic',
+      aisles: series(counts[i]).map((n) => ({ id: uid(), n, sections: 8 + (n % 4), features: 2 })),
+    }),
+  )
+  const people = ['Jordan Lee', 'Alex Morgan', 'Taylor Kim', 'Casey Davis', 'Sam Rivera']
+  const add = (
+    title: string,
+    type: string,
+    owner: number,
+    priority: Task['priority'],
+    days: number,
+    z: number,
+    n: number,
+    parts: number[] = [],
+    done = '',
+  ) => {
+    const zone = plan.zones[z],
+      a = zone.aisles[n - 1]
+    const task = {
+      ...newTask({ [a.id]: parts }),
+      title,
+      type,
+      priority,
+      owner: people[owner],
+      due: shift(days),
+      done,
+      notes: `Complete the ${type.toLowerCase()} in ${zone.name} and confirm the area is ready for customers.`,
+    }
+    if (done) task.checked = [a.id]
+    plan.tasks.push(task)
+    return task
+  }
+  add('Replace aisle signage', 'Signage', 0, 'High', -1, 0, 7, [1, 2])
+  add('Reset cereal modular', 'Modular reset', 1, 'High', 0, 0, 8).started = true
+  add('Deep clean shelving', 'Cleaning', 2, 'Medium', 0, 1, 4)
+  add('Update endcap displays', 'Fixtures', 3, 'Medium', 1, 2, 5, [100])
+  add('Verify shelf labels', 'Pricing', 4, 'Low', 1, 3, 3)
+  add('Install new peg hooks', 'Fixtures', 0, 'High', 2, 4, 2).started = true
+  add('Restock seasonal display', 'Stocking', 2, 'Medium', 3, 3, 4, [200])
+  add('Reorganize receiving bins', 'Stocking', 1, 'Low', 4, 5, 1)
+  add('Check clearance signs', 'Signage', 3, 'Medium', 6, 2, 6)
+  add('Inspect safety barriers', 'Safety', 4, 'High', 8, 5, 2)
+  add('Align fixture heights', 'Fixtures', 1, 'Medium', 10, 1, 5)
+  add('Final walkthrough', 'Inspection', 2, 'Low', 14, 4, 3)
+  finished.forEach((count, z) =>
+    series(count).forEach((n) => {
+      const i = plan.tasks.length - 12
+      const desc = [
+        'Reset shelf layout',
+        'Install overhead signs',
+        'Clean base decks',
+        'Adjust dividers',
+        'Replenish display',
+        'Replace price strips',
+        'Check fixture stability',
+        'Verify layout',
+      ]
+      add(
+        desc[i % 8],
+        types[i % 8],
+        i % 5,
+        priorities[i % 3],
+        -8 + (i % 6),
+        z,
+        n,
+        [],
+        shift(-8 + (i % 6) + (i % 10 === 0 ? 1 : 0)),
+      )
+    }),
+  )
+  return plan
+}
