@@ -15,6 +15,7 @@ import {
   MapPin,
   Plus,
   Printer,
+  RefreshCw,
   Route,
   ShieldCheck,
   Store,
@@ -235,6 +236,43 @@ function Definitions({ close }: { close: () => void }) {
     </Modal>
   )
 }
+function UpdateStatus() {
+  const build = Number(document.querySelector<HTMLMetaElement>('meta[name="refresh-build"]')?.content)
+  const [status, setStatus] = useState(document.documentElement.dataset.updateStatus)
+  useEffect(() => {
+    const read = () => setStatus(document.documentElement.dataset.updateStatus)
+    window.addEventListener('refresh:status', read)
+    read()
+    return () => window.removeEventListener('refresh:status', read)
+  }, [])
+  if (!build) return null
+  return (
+    <div className="hint stack compact">
+      <div role="status">
+        <strong>
+          {status === 'current'
+            ? 'App is up to date'
+            : status === 'waiting'
+              ? 'Update ready. Close this window and finish any edits to apply it.'
+              : status === 'retry'
+                ? 'Couldn’t check for updates. The app will retry automatically.'
+                : 'Checking for updates…'}
+        </strong>
+        <div>Installed release · {new Date(build).toLocaleString()}</div>
+      </div>
+      {status !== 'waiting' && (
+        <button
+          className="btn small"
+          disabled={status === 'checking'}
+          onClick={() => window.dispatchEvent(new Event('refresh:check'))}
+        >
+          <RefreshCw />
+          Check for updates
+        </button>
+      )}
+    </div>
+  )
+}
 function Plans({
   data,
   commit,
@@ -267,6 +305,7 @@ function Plans({
               Tasks, names, tour notes, locations and photos stay in this browser profile. The app has no
               account, sync, analytics or upload service. GitHub Pages serves the app files.
             </p>
+            <UpdateStatus />
             <p>
               Use a trusted device. Anyone with access to this profile may see the plan. Site storage is
               shared by pages on this host. Clearing site data, private browsing or low device space can
@@ -478,7 +517,7 @@ function App({ initial }: { initial: Workspace }) {
   }
   return (
     <Context.Provider value={value}>
-      <header>
+      <header data-hold-update={busy || noteState !== 'saved' || error ? '' : undefined}>
         <div className="container top">
           <button className="brand" onClick={() => navigate('Overview')}>
             <img src="./spark.svg" alt="" />

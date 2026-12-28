@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "Refresh Planner",
+  "short_name": "Refresh",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#0055d9",
+  "icons": [
+    { "src": "./touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./spark.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

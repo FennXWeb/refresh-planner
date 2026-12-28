@@ -36,9 +36,17 @@ Open **Data** (the two arrows on a phone) or **Import / export data** in the pla
 - On-time rate measures completed, dated tasks finished on or before the due date. Open and undated tasks are excluded.
 - The countdown uses calendar days until the latest due date in the plan, including completed tasks. Dates use the device's local timezone.
 
+## Opening from the iPhone Home Screen
+
+Open the planner in Safari and choose **Share → Add to Home Screen**. If you already use the Home Screen app, keep it installed. After saving your work, close the old version from the app switcher and reopen it online once to get the automatic updater.
+
+The planner checks for a new release when opened, brought back to the foreground or reconnected. After the first successful check it can reopen from its local copy while offline, as long as the browser retains the app files. It checks the new files before switching versions. Open forms, active note entry, pending saves and print selections delay the switch until you finish. An update returns you to the overview of your current plan.
+
+Tap the shield (**Local only**) to see the release date or choose **Check for updates**. A ready update takes effect after you close the panel and finish any pending work. Clearing website data can erase your plans. Keep local backups using **Data**.
+
 ## Local data
 
-The hosted app downloads static files from GitHub Pages. Like any hosting provider, the host receives requests for those files. The app does not send entered information, attachments or backups to a server. There is no analytics, sync or remote font service. The production content security policy blocks outbound fetch connections and form submissions.
+GitHub Pages serves the app files. The update worker requests a public version file and static app files from this site's planner directory. Its checks use a timestamp and release number. They do not read or transmit planner data. The production page blocks outbound fetch connections and form submissions. There is no analytics, sync or remote font service.
 
 Work is stored in IndexedDB in the current browser profile and site origin. It is separate from other devices and profiles. It is not an encrypted vault. Other pages on the same origin, people with access to that profile, and privileged browser extensions may have access. Browser data can be lost through private browsing, clearing site data or storage eviction.
 
@@ -48,4 +56,4 @@ Exports are unencrypted. Choose an approved local destination without cloud sync
 
 Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` for local development. Use synthetic examples for testing. Run `npm test` for model tests and `npm run build` for type checking and a production build. Use `npm run preview` to test the production policy. The development server uses a separate live-reload connection.
 
-Source lives on `main`. GitHub Pages serves the root of `gh-pages`, which contains only the contents of the generated `dist` directory. Deploy a new build by replacing the static files in that branch with the latest build output. Never commit backups, screenshots, store details or test files containing real data. Third-party license notices are included with the site.
+Source lives on `main`. GitHub Pages serves the root of `gh-pages`. Use `npm run build` for every release, including rollbacks. The postbuild script stamps the new release time and writes `dist/release.json` with file checksums. Publish the complete contents of `dist` together, including `.nojekyll` and `sw.js`. Keep the preceding build's hashed assets available for older cached pages. Never commit backups, screenshots, store details or test files containing real data. Third-party license notices are included with the site.

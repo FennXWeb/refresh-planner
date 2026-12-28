@@ -696,7 +696,7 @@ export function Tasks({
   if (preview) return <Sheet tasks={selectedTasks} close={() => show(false)} />
   return (
     <>
-      <div className="pageHead">
+      <div className="pageHead" data-hold-update={selected.length ? '' : undefined}>
         <div>
           <h1>{printing ? 'Printouts' : 'Tasks'}</h1>
           <p>
