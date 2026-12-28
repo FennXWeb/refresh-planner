@@ -122,7 +122,7 @@ export function Locations({ initial }: { initial: string }) {
                       {a.id === expanded ? <ChevronDown /> : <ChevronRight />}
                       <strong>{code}</strong>
                       <span>{plural(a.sections, 'section')}</span>
-                      <span>{plural(a.features, 'feature')}</span>
+                      <span>{plural(a.features.length, 'feature')}</span>
                     </button>
                     <button className="icon" aria-label={'Edit ' + code} onClick={() => setEditing(a)}>
                       <Pencil />
@@ -144,7 +144,7 @@ export function Locations({ initial }: { initial: string }) {
                         </button>
                       </div>
                       <small>Pick a section or feature to create a task there.</small>
-                      {[series(a.sections), series(a.features, 100)].map(
+                      {[series(a.sections), a.features].map(
                         (numbers, i) =>
                           numbers.length > 0 && (
                             <div className="wrap" key={i}>

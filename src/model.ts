@@ -11,7 +11,7 @@ export const types = [
   'Inspection',
   'Other',
 ]
-export type Aisle = { id: string; n: number; sections: number; features: number }
+export type Aisle = { id: string; n: number; sections: number; features: number[] }
 export type Zone = {
   id: string
   code: string
@@ -63,7 +63,38 @@ export const plural = (n: number, label: string) => n + ' ' + label + (n === 1 ?
 export const percentage = (n: number, total: number) =>
   total ? Math.min(n === total ? 100 : 99, Math.round((n * 100) / total)) : 0
 export const series = (count: number, by = 1) => Array.from({ length: count }, (_, i) => (i + 1) * by)
-export const slots = (a: Aisle) => [...series(a.sections), ...series(a.features, 100)]
+export const featureOptions = series(99, 100)
+
+// The first release stored a count, implicitly starting at 100.
+export function readFeatures(value: unknown): number[] {
+  if (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= featureOptions.length
+  )
+    return series(value, 100)
+  if (
+    !Array.isArray(value) ||
+    value.length > featureOptions.length ||
+    !value.every((n) => featureOptions.includes(n)) ||
+    new Set(value).size !== value.length
+  )
+    throw Error('Choose a different number for each feature, from 100 to 9900 in steps of 100.')
+  return [...value].sort((a, b) => a - b)
+}
+
+export function resizeFeatures(previous: number[], count: number) {
+  if (count <= previous.length) return previous.slice(0, count)
+  const unused = featureOptions.filter((n) => !previous.includes(n))
+  const last = previous.at(-1) ?? 0
+  return [...previous, ...unused.filter((n) => n > last), ...unused.filter((n) => n < last)].slice(
+    0,
+    count,
+  )
+}
+
+export const slots = (a: Aisle) => [...series(a.sections), ...a.features]
 export const locations = (plan: Plan): Location[] =>
   plan.zones.flatMap((z) =>
     z.aisles.map((a) => ({ ...a, zone: z.id, code: z.code, label: z.code + a.n, kind: z.kind })),
@@ -176,7 +207,12 @@ export function samplePlan() {
       name,
       code: ['A', 'B', 'C', 'D', 'E', 'BR'][i],
       kind: i === 5 ? 'Backroom' : 'Basic',
-      aisles: series(counts[i]).map((n) => ({ id: uid(), n, sections: 8 + (n % 4), features: 2 })),
+      aisles: series(counts[i]).map((n) => ({
+        id: uid(),
+        n,
+        sections: 8 + (n % 4),
+        features: [100, 200],
+      })),
     }),
   )
   const people = ['Jordan Lee', 'Alex Morgan', 'Taylor Kim', 'Casey Davis', 'Sam Rivera']

@@ -7,7 +7,7 @@ An independent, browser-based tool for planning Walmart refresh work. It is not 
 ## Getting started
 
 1. Open **Sample plan** to try the editable example or create a blank plan. Each plan has separate aisles, tasks and photos.
-2. In **Locations**, create a letter zone or a specialty zone for a backroom, sales floor or service area. Assign a unique letter code. To create several aisles, enter a range such as `1–12, 15`. Choose the section and feature counts per aisle, then adjust exceptions individually. Sections run from 1 to 99 and features from 100 to 9900 in hundreds.
+2. In **Locations**, create a letter zone or a specialty zone for a backroom, sales floor or service area. Assign a unique letter code. To create several aisles, enter a range such as `1–12, 15`. Set **Features per aisle** and choose the exact **Feature numbers**. For just `L1-200`, set the count to `1` and select `200`. Numbers can skip ahead, such as `200` and `500`. Use the pencil beside an existing aisle to adjust it individually. Sections run from 1 to 99 and features from 100 to 9900 in hundreds.
 3. Choose **New task**. Enter instructions, a priority, a task type, an assignee and a due date as needed. Add photos from your device. The browser creates local JPEG copies up to 1,800 pixels on the long side.
 4. Choose locations. **All basic aisles** excludes specialty zones. Use **Add matches** to combine filtered groups, or expand individual aisles for specific sections and features. Leave a task store-wide if it has no specific aisle.
 5. Open a task to check off individual aisles, edit the task, see attachments or finish the entire task. **Tasks** supports searching, sorting and combining filters.

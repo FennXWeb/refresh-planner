@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, MapPin, Plus, Search, TriangleAlert, X } from 'lucide-react'
 import {
+  featureOptions,
   kinds,
   locations,
   parseNumbers,
   plural,
+  readFeatures,
+  resizeFeatures,
   series,
   slots,
   uid,
@@ -187,8 +190,10 @@ export function ZoneEditor({
     [error, setError] = useState('')
   const existing = aisle && aisle !== 'new' ? aisle : undefined
   const [numbers, setNumbers] = useState(existing ? String(existing.n) : '')
-  const [sections, setSections] = useState(String(existing?.sections ?? 10)),
-    [features, setFeatures] = useState(String(existing?.features ?? 1))
+  const [sections, setSections] = useState(String(existing?.sections ?? 10))
+  const [featureCount, setFeatureCount] = useState(String(existing?.features.length ?? 1))
+  const [features, setFeatures] = useState(existing?.features ?? [100])
+  const selected = new Set(features)
   const title = aisle ? (existing ? 'Edit aisle' : 'Add aisles') : zone ? 'Edit zone' : 'New zone'
   async function submit() {
     const list = parseNumbers(numbers)
@@ -202,8 +207,8 @@ export function ZoneEditor({
       const dup = zone!.aisles.find((a) => list.includes(a.n) && a.id !== existing?.id)
       if (dup) throw Error(code + dup.n + ' already exists.')
     }
-    const config = { sections: +sections, features: +features }
-    if (list.length && !(config.sections + config.features))
+    const config = { sections: +sections, features: readFeatures(features) }
+    if (list.length && !(config.sections + config.features.length))
       throw Error('Add at least one section or feature.')
     if (
       existing &&
@@ -318,13 +323,39 @@ export function ZoneEditor({
                     type="number"
                     required
                     min="0"
-                    max="99"
-                    value={features}
-                    onChange={(e) => setFeatures(e.target.value)}
+                    max={featureOptions.length}
+                    value={featureCount}
+                    onChange={(e) => {
+                      const { value, valueAsNumber, validity } = e.target
+                      setFeatureCount(value)
+                      if (validity.valid) setFeatures((prev) => resizeFeatures(prev, valueAsNumber))
+                    }}
                   />
                 </label>
               </div>
-              <div className="hint">Sections start at 1, 2, 3… · Features start at 100, 200, 300…</div>
+              {features.length > 0 && (
+                <div className="field" role="group" aria-label="Feature numbers">
+                  Feature numbers
+                  <div className="featureNumbers">
+                    {features.map((feature, i) => (
+                      <select
+                        key={i}
+                        aria-label={'Feature ' + (i + 1)}
+                        value={feature}
+                        onChange={(e) => {
+                          const next = Number(e.target.value)
+                          setFeatures(features.map((n, j) => (i === j ? next : n)))
+                        }}
+                      >
+                        {featureOptions.map((n) =>
+                          n === feature || !selected.has(n) ? <option key={n}>{n}</option> : null,
+                        )}
+                      </select>
+                    ))}
+                  </div>
+                  <small>Choose the numbers on the aisle. You can skip 100 or leave gaps.</small>
+                </div>
+              )}
             </>
           )}
           <Alert msg={error} />
@@ -489,14 +520,14 @@ export function Picker({
                         ? chosen[a.id].length
                           ? 'Selected · ' + chosen[a.id].join(', ')
                           : 'Entire aisle'
-                        : plural(a.sections, 'section') + ' · ' + plural(a.features, 'feature')}
+                        : plural(a.sections, 'section') + ' · ' + plural(a.features.length, 'feature')}
                     </span>
                     {expanded === a.id ? <ChevronDown /> : <ChevronRight />}
                   </button>
                 </div>
                 {expanded === a.id && (
                   <div className="spots">
-                    {[series(a.sections), series(a.features, 100)].map(
+                    {[series(a.sections), a.features].map(
                       (group, i) =>
                         group.length > 0 && (
                           <div key={i} className="wrap">

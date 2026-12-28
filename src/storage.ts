@@ -1,6 +1,7 @@
 import {
   kinds,
   priorities,
+  readFeatures,
   uid,
   samplePlan,
   slots,
@@ -35,7 +36,13 @@ export async function openPlanner(): Promise<Workspace> {
   const tx = db.transaction('plans', 'readwrite'),
     store = tx.objectStore('plans')
   const saved = await request<Workspace | undefined>(store.get('local'))
-  if (saved) return saved
+  if (saved) {
+    // Convert older records in memory. The next ordinary save persists the new format.
+    for (const plan of saved.plans)
+      for (const zone of plan.zones)
+        for (const aisle of zone.aisles) aisle.features = readFeatures(aisle.features)
+    return saved
+  }
   const plan = samplePlan(),
     initial = { current: plan.id, plans: [plan], version: 1 }
   store.add(initial, 'local')
@@ -99,7 +106,7 @@ export async function exportPlan(plan: Plan) {
     })
   }
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ format: 1, plan, images })], { type: 'application/json' }),
+    new Blob([JSON.stringify({ format: 2, plan, images })], { type: 'application/json' }),
   )
   const link = document.createElement('a')
   link.download = 'refresh-' + keyDate() + '.backup.json'
@@ -126,7 +133,11 @@ export async function importPlan(file: File) {
     ids.add(id)
   }
   check(
-    format === 1 && text(p.name) && !!p.name.trim() && Array.isArray(p.zones) && Array.isArray(p.tasks),
+    (format === 1 || format === 2) &&
+      text(p.name) &&
+      !!p.name.trim() &&
+      Array.isArray(p.zones) &&
+      Array.isArray(p.tasks),
   )
   const aisles = new Map<string, Aisle>(),
     codes = new Set<string>()
@@ -145,15 +156,16 @@ export async function importPlan(file: File) {
     for (const a of z.aisles) {
       unique(a.id)
       check(
-        [a.n, a.sections, a.features].every(Number.isInteger) &&
+        [a.n, a.sections].every(Number.isInteger) &&
           a.n > 0 &&
           a.n <= 9999 &&
           !numbers.has(a.n) &&
           a.sections >= 0 &&
           a.sections <= 99 &&
-          a.features >= 0 &&
-          a.features <= 99,
+          (format === 1 ? typeof a.features === 'number' : Array.isArray(a.features)),
       )
+      a.features = readFeatures(a.features)
+      check(a.sections + a.features.length > 0)
       numbers.add(a.n)
       aisles.set(a.id, a)
     }

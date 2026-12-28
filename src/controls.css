@@ -212,6 +212,15 @@ select.chosen {
 .codePair {
   grid-template-columns: 1fr 2fr;
 }
+.featureNumbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 10px;
+  max-height: 205px;
+  overflow-y: auto;
+  margin: -4px;
+  padding: 4px;
+}
 .pickFilters {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
