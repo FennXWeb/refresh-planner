@@ -1,13 +1,13 @@
 {
-  "build": 1798473855342,
+  "build": 1798477824311,
   "files": {
-    "index.html": "789678dc4adfed105891f578d2c039d9031c32d8bd35b712d0a9fe6694f52936",
+    "index.html": "83557db05db60e6a3978f3e79179a94944bec9c136b2af7d5438411d16843a28",
     "updates.js": "cd87d74b8f385235d18853ee96fd0c13023f7e539edaff74735f0d43cb5d9b77",
     "manifest.webmanifest": "a93f96196913ce1be0406ad58b076d393cae26cf2b6c9d801019d1754fb96f28",
     "spark.svg": "3d45b539b8602f14092a393483e8566fb329d873e71bd076fb73ea0f0ce22a1e",
     "touch-icon.png": "2069edab8b283be74690b9899021ce68de50ac9f2daf92e3086492be95e84828",
-    "assets/index-BpSVjeOE.js": "e800128b8a321a58927685d94020065c5612aa624a9b6a35c94b9e6f832049e6",
-    "assets/index-dMiCgefI.css": "b4a8ecce7e4ce78a4ef1260c195d70265a1ece04507c640c685cadec63dc3b3c",
+    "assets/index-DPQ4Qdz7.css": "c98b6d333bd60435686f74cdb76a55a053fe30b6e57dd87857e153cdae122344",
+    "assets/index-YoCJaOk0.js": "c142b3e9d7e52d34f9f02e84fec6e9124e9a4b2b42919b81f2f936e6609b2aee",
     "assets/inter-latin-wght-normal-B-_oQOMI.woff2": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90",
     "assets/store-BDQJuGtm.svg": "3eed53ad3e8ae4cc35cecf554abeb9087c6a5d80792de8c948747f3a71312556"
   }
